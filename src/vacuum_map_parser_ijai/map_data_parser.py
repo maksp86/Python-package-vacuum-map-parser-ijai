@@ -219,12 +219,16 @@ class IjaiMapDataParser(MapDataParser):
     @staticmethod
     def _parse_rooms(map_data_rooms: dict[int, Room]) -> None:
         map_id = IjaiMapDataParser.robot_map.mapHead.mapHeadId
-        for map_data in IjaiMapDataParser.robot_map.mapInfo:
-            if map_data.mapHeadId == map_id:
-                current_map = map_data
-                break
-        map_name = current_map.mapName
-        _LOGGER.debug("map#%d: %s", current_map.mapHeadId, map_name)
+        # A stored (non-active) map may be absent from mapInfo. The map name is
+        # used for logging only, so a missing entry must not abort parsing.
+        current_map = next(
+            (map_data for map_data in IjaiMapDataParser.robot_map.mapInfo
+             if map_data.mapHeadId == map_id),
+            None,
+        )
+        if current_map is not None:
+            _LOGGER.debug("map#%d: %s", current_map.mapHeadId,
+                          current_map.mapName)
         for r in IjaiMapDataParser.robot_map.roomDataInfo:
             if map_data_rooms is not None and r.roomId in map_data_rooms:
                 map_data_rooms[r.roomId].name = r.roomName
