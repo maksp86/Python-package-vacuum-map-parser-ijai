@@ -49,12 +49,25 @@ unpacked_map = parser.unpack_map(raw_map,
 parsed_map = parser.parse(unpacked_map)
 ```
   
-## Supported vacuums:
-- ijai.vacuum.* (at least v1, v2, v3, v10, v13, v18, v19)
-- xiaomi.vacuum.c103
-- xiaomi.vacuum.c104
-- xiaomi.vacuum.b106eu
-*If you got another vacuum to work, please tell us*
+## Supported vacuums
+
+Devices are identified by their Mi Home plugin (`com.ijai.vacuum.spec.v1`) and
+MIoT spec signature, not by model prefix alone. Verified/expected families:
+
+- `ijai.vacuum.v1`, `v2`, `v3`, `v10`, `v13`, `v14`, `v15`, `v16`, `v17`, `v18`, `v19`
+- `xiaomi.vacuum.b106bk`, `b106eu`, `c101`, `c101eu`, `c103`, `c104`, `d106gl`
+- `deerma.vacuum.a2403`, `a2404`, `a2509`
+- `viomi.vacuum.v45`, `v49`, `v60`
+- `roidmi.vacuum.v62`, `szkj.vacuum.fc01eu`, `szkj.vacuum.mjfc01`, `chuangmi.vacuum.719a02`
+
+Other `xiaomi.vacuum.*` devices (for example `c102gl`, `d103cn`, `ov*`,
+`b108gl`) use Xiaomi-JSON or Dreame map formats and need a different parser.
+
+Room id bands used for pixel decoding default to `10..59` / `60..109`.
+If a device uses different ids, pass `room_id_bands=(min, max, selected_min, selected_max)`
+to `IjaiMapDataParser(...)`.
+
+*If you got another vacuum to work, please tell us.*
 
 ## Special thanks
 

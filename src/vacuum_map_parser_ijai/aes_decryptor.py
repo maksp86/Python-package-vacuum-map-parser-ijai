@@ -58,18 +58,35 @@ def md5key(string: str, model: str, device_mac: str) -> str:
 def gen_md5_key(wifi_info_sn: str, owner_id: str,
                 device_id: str, model: str,
                 device_mac: str) -> str:
-    arr = [wifi_info_sn, owner_id, device_id]
-    tempString = '+'.join(arr)
+    # The Mi Home plugin refuses to derive a key unless all three inputs are
+    # present. Passing None here previously produced a cryptic TypeError from
+    # str.join (see PiotrMachowski/...-Xiaomi-Cloud-Map-Extractor#790).
+    inputs = {
+        "wifi_sn": wifi_info_sn,
+        "owner_id": owner_id,
+        "device_id": device_id,
+        "model": model,
+        "device_mac": device_mac,
+    }
+    for name, value in inputs.items():
+        if not isinstance(value, str) or not value:
+            raise ValueError(f"Missing or invalid map key input: {name}")
+    tempString = '+'.join(
+        [wifi_info_sn, owner_id, device_id]
+    )
     return md5key(tempString, model, device_mac)
 
 
 def decrypt(data: bytes, wifi_info_sn: str,
             owner_id: str, device_id: str,
             model: str, device_mac: str) -> bytes:
+    # Cloud payloads are base64 text, sometimes wrapped across lines. Feeding
+    # a wrapped blob to AES produced "Data must be aligned to block boundary".
+    compact = bytes(c for c in data if c not in b"\r\n \t")
     try:
-        data = base64.b64decode(data, validate=True)
-    except binascii.Error:
-        pass
+        data = base64.b64decode(compact, validate=True)
+    except (binascii.Error, ValueError) as err:
+        raise ValueError("Map payload is not valid base64") from err
     key_type_hex = is_EncryptKeyTypeHex_model(model)
     return aes_decrypt(data,
                        gen_md5_key(wifi_info_sn, owner_id,

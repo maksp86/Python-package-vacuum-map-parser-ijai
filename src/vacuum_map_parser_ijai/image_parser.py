@@ -26,10 +26,24 @@ class IjaiImageParser:
     MAP_SELECTED_ROOM_MIN = 60
     MAP_SELECTED_ROOM_MAX = 109
 
-    def __init__(self, palette: ColorsPalette, image_config: ImageConfig, drawables: list[Drawable]):
+    def __init__(
+        self,
+        palette: ColorsPalette,
+        image_config: ImageConfig,
+        drawables: list[Drawable],
+        room_id_bands: tuple[int, int, int, int] | None = None,
+    ):
         self._palette = palette
         self._image_config = image_config
         self._drawables = drawables
+        # Some firmware uses room ids outside the historical 10..109 bands.
+        # Consumers can override them instead of patching the parser.
+        bands = room_id_bands or (
+            self.MAP_ROOM_MIN, self.MAP_ROOM_MAX,
+            self.MAP_SELECTED_ROOM_MIN, self.MAP_SELECTED_ROOM_MAX,
+        )
+        self.room_id_min, self.room_id_max, \
+            self.selected_room_min, self.selected_room_max = bands
         self.color_map = {
             IjaiImageParser.MAP_OUTSIDE: palette.get_color(SupportedColor.MAP_OUTSIDE),
             IjaiImageParser.MAP_WALL: palette.get_color(SupportedColor.MAP_WALL_V2),
@@ -65,13 +79,13 @@ class IjaiImageParser:
                                       * width + x + trim_left]
                 if pixel_type in self.color_map:
                     pixels[x, y] = self.color_map[pixel_type]
-                elif IjaiImageParser.MAP_ROOM_MIN <= pixel_type <= IjaiImageParser.MAP_SELECTED_ROOM_MAX:
+                elif self.room_id_min <= pixel_type <= self.selected_room_max:
                     room_x = img_x + trim_left
                     room_y = img_y + trim_bottom
                     room_number = pixel_type
-                    if pixel_type >= IjaiImageParser.MAP_SELECTED_ROOM_MIN:
-                        room_number = pixel_type - IjaiImageParser.MAP_SELECTED_ROOM_MIN + \
-                            IjaiImageParser.MAP_ROOM_MIN
+                    if pixel_type >= self.selected_room_min:
+                        room_number = pixel_type - self.selected_room_min + \
+                            self.room_id_min
                         cleaned_areas.add(room_number)
                     rooms[room_number] = (room_x, room_y, room_x, room_y) \
                         if room_number not in rooms \
@@ -94,12 +108,22 @@ class IjaiImageParser:
         return image, rooms, cleaned_areas
 
     @staticmethod
-    def get_current_vacuum_room(map_data: bytes, vacuum_position_on_image: Point, image_width: int) -> int | None:
+    def get_current_vacuum_room(
+        map_data: bytes,
+        vacuum_position_on_image: Point,
+        image_width: int,
+        room_id_bands: tuple[int, int, int, int] | None = None,
+    ) -> int | None:
         _LOGGER.debug("pos on image: %s", vacuum_position_on_image)
         pixel_type = map_data[int(vacuum_position_on_image.y)
                               * image_width + int(vacuum_position_on_image.x)]
-        if IjaiImageParser.MAP_ROOM_MIN <= pixel_type <= IjaiImageParser.MAP_ROOM_MAX:
+        room_min, room_max, selected_min, selected_max = room_id_bands or (
+            IjaiImageParser.MAP_ROOM_MIN, IjaiImageParser.MAP_ROOM_MAX,
+            IjaiImageParser.MAP_SELECTED_ROOM_MIN,
+            IjaiImageParser.MAP_SELECTED_ROOM_MAX,
+        )
+        if room_min <= pixel_type <= room_max:
             return pixel_type
-        if IjaiImageParser.MAP_SELECTED_ROOM_MIN <= pixel_type <= IjaiImageParser.MAP_SELECTED_ROOM_MAX:
-            return pixel_type - IjaiImageParser.MAP_SELECTED_ROOM_MIN + IjaiImageParser.MAP_ROOM_MIN
+        if selected_min <= pixel_type <= selected_max:
+            return pixel_type - selected_min + room_min
         return None

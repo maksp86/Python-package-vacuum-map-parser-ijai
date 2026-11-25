@@ -32,7 +32,6 @@ class IjaiMapDataParser(MapDataParser):
     VIRTUALWALL_TYPE_NO_GO = 3
 
     # pylint: disable=E1101
-    robot_map = RobotMap.RobotMap()
 
     def __init__(
         self,
@@ -40,20 +39,42 @@ class IjaiMapDataParser(MapDataParser):
         sizes: Sizes,
         drawables: list[Drawable],
         image_config: ImageConfig,
-        texts: list[Text]
+        texts: list[Text],
+        room_id_bands: tuple[int, int, int, int] | None = None
     ):
         super().__init__(palette, sizes, drawables, image_config, texts)
-        self._image_parser = IjaiImageParser(palette, image_config, drawables)
+        # Protobuf state must be per-parser: two vacuum instances must not
+        # overwrite each other's map while parsing concurrently.
+        self.robot_map = RobotMap.RobotMap()
+        self._room_id_bands = room_id_bands
+        self._image_parser = IjaiImageParser(
+            palette, image_config, drawables, room_id_bands
+        )
 
     def unpack_map(self, raw_encoded: bytes, *args: Any, **kwargs: Any) -> bytes:
-        return zlib.decompress(
-            decrypt(
-                raw_encoded,
-                kwargs['wifi_sn'],
-                kwargs['owner_id'],
-                kwargs['device_id'],
-                kwargs['model'],
-                kwargs['device_mac']))
+        """Decode an IJAI map payload into protobuf bytes.
+
+        Three container variants are supported:
+        * raw zlib → protobuf (unencrypted uploads, e.g. ijai.v2/v10);
+        * base64 AES-ECB → hex → zlib → protobuf (the common cloud format);
+        * already-decrypted protobuf (defensive fallback).
+        """
+        if raw_encoded[:2] in (b"\x78\x9c", b"\x78\x01", b"\x78\xda"):
+            return zlib.decompress(raw_encoded)
+
+        wifi_sn = kwargs.get('wifi_sn', kwargs.get('wifi_info_sn'))
+        decrypted = decrypt(
+            raw_encoded,
+            wifi_sn,
+            kwargs['owner_id'],
+            kwargs['device_id'],
+            kwargs['model'],
+            kwargs['device_mac'],
+        )
+        if decrypted[:2] in (b"\x78\x9c", b"\x78\x01", b"\x78\xda"):
+            return zlib.decompress(decrypted)
+        # Some firmware uploads the protobuf directly after unpadding.
+        return decrypted
 
     def parse(self, raw: bytes, *args: Any, **kwargs: Any) -> MapData:
         map_data = MapData(0, 1)
@@ -66,7 +87,7 @@ class IjaiMapDataParser(MapDataParser):
             map_data.image, map_data.rooms, map_data.cleaned_rooms = self._parse_image()
 
         if hasattr(self.robot_map, "historyPose"):
-            map_data.path = IjaiMapDataParser._parse_history()
+            map_data.path = self._parse_history()
 
         if hasattr(self.robot_map, "chargeStation"):
             pos_info = self.robot_map.chargeStation
@@ -84,18 +105,18 @@ class IjaiMapDataParser(MapDataParser):
                 hasattr(self.robot_map, "mapInfo")
                 and hasattr(self.robot_map, "roomDataInfo")
                 and map_data.rooms is not None):
-            IjaiMapDataParser._parse_rooms(map_data.rooms)
+            self._parse_rooms(map_data.rooms)
 
         if hasattr(self.robot_map, "virtualWalls"):
             (map_data.walls,
              map_data.no_go_areas,
-             map_data.no_mopping_areas) = IjaiMapDataParser._parse_restricted_areas()
+             map_data.no_mopping_areas) = self._parse_restricted_areas()
 
         if hasattr(self.robot_map, "areasInfo"):
-            map_data.zones = IjaiMapDataParser._parse_cleaning_zones()
+            map_data.zones = self._parse_cleaning_zones()
 
         if hasattr(self.robot_map, "navigationPoints"):
-            map_data.goto = IjaiMapDataParser._parse_goto_point()
+            map_data.goto = self._parse_goto_point()
 
         if map_data.rooms is not None:
             _LOGGER.debug("rooms: %s", [str(room)
@@ -104,7 +125,11 @@ class IjaiMapDataParser(MapDataParser):
                 vacuum_position_on_image = self.coord_transformer.map_to_image(
                     map_data.vacuum_position)
                 map_data.vacuum_room = IjaiImageParser.get_current_vacuum_room(
-                    self.robot_map.mapData.mapData, vacuum_position_on_image, IjaiMapDataParser.robot_map.mapHead.sizeX)
+                    self.robot_map.mapData.mapData,
+                    vacuum_position_on_image,
+                    self.robot_map.mapHead.sizeX,
+                    self._room_id_bands,
+                )
                 if map_data.vacuum_room is not None:
                     map_data.vacuum_room_name = map_data.rooms[map_data.vacuum_room].name
                 _LOGGER.debug("current vacuum room: %s", map_data.vacuum_room)
@@ -166,21 +191,19 @@ class IjaiMapDataParser(MapDataParser):
             cleaned_areas,
         )
 
-    @staticmethod
-    def _parse_history() -> Path:
+    def _parse_history(self) -> Path:
         path_points = []
-        for pt in IjaiMapDataParser.robot_map.historyPose.points:
+        for pt in self.robot_map.historyPose.points:
             # 0: taxi, 1: working
             path_points.append(Point(x=pt.x, y=pt.y))
         return Path(len(path_points), 1, 0, [path_points])
 
-    @staticmethod
-    def _parse_restricted_areas() -> tuple[list[Wall], list[Area], list[Area]]:
+    def _parse_restricted_areas(self) -> tuple[list[Wall], list[Area], list[Area]]:
         walls = []
         no_go_areas = []
         no_mop_areas = []
 
-        for virtualWall in IjaiMapDataParser.robot_map.virtualWalls:
+        for virtualWall in self.robot_map.virtualWalls:
             p1, p2, p3, p4 = virtualWall.points
 
             if virtualWall.type == IjaiMapDataParser.VIRTUALWALL_TYPE_WALL:
@@ -193,19 +216,17 @@ class IjaiMapDataParser(MapDataParser):
                     Area(p1.x, p1.y, p2.x, p2.y, p3.x, p3.y, p4.x, p4.y))
         return walls, no_go_areas, no_mop_areas
 
-    @staticmethod
-    def _parse_cleaning_zones() -> list[Zone]:
+    def _parse_cleaning_zones(self) -> list[Zone]:
         zones = []
-        for areaInfo in IjaiMapDataParser.robot_map.areasInfo:
+        for areaInfo in self.robot_map.areasInfo:
             zones.append(Zone(areaInfo.points[0].x,
                               areaInfo.points[0].y,
                               areaInfo.points[2].x,
                               areaInfo.points[2].y))
         return zones
 
-    @staticmethod
-    def _parse_goto_point() -> Point | None:
-        for navigationPoint in IjaiMapDataParser.robot_map.navigationPoints:
+    def _parse_goto_point(self) -> Point | None:
+        for navigationPoint in self.robot_map.navigationPoints:
             if (
                     navigationPoint.status == 0
                     and navigationPoint.pointType == 1
@@ -216,20 +237,19 @@ class IjaiMapDataParser(MapDataParser):
                              navigationPoint.phi * 180 / math.pi)
         return None
 
-    @staticmethod
-    def _parse_rooms(map_data_rooms: dict[int, Room]) -> None:
-        map_id = IjaiMapDataParser.robot_map.mapHead.mapHeadId
+    def _parse_rooms(self, map_data_rooms: dict[int, Room]) -> None:
+        map_id = self.robot_map.mapHead.mapHeadId
         # A stored (non-active) map may be absent from mapInfo. The map name is
         # used for logging only, so a missing entry must not abort parsing.
         current_map = next(
-            (map_data for map_data in IjaiMapDataParser.robot_map.mapInfo
+            (map_data for map_data in self.robot_map.mapInfo
              if map_data.mapHeadId == map_id),
             None,
         )
         if current_map is not None:
             _LOGGER.debug("map#%d: %s", current_map.mapHeadId,
                           current_map.mapName)
-        for r in IjaiMapDataParser.robot_map.roomDataInfo:
+        for r in self.robot_map.roomDataInfo:
             if map_data_rooms is not None and r.roomId in map_data_rooms:
                 map_data_rooms[r.roomId].name = r.roomName
                 map_data_rooms[r.roomId].pos_x = r.roomNamePost.x

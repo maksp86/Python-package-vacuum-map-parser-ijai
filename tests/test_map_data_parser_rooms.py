@@ -41,12 +41,12 @@ def _load_parse_rooms():
     )
 
     class FakeParser:
-        robot_map = None
+        def __init__(self):
+            self.robot_map = None
 
-        _parse_rooms = staticmethod(namespace["_parse_rooms"])
+        _parse_rooms = namespace["_parse_rooms"]
 
-    namespace["IjaiMapDataParser"] = FakeParser
-    return FakeParser
+    return FakeParser()
 
 
 class ParseRoomsTest(unittest.TestCase):
