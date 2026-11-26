@@ -20,6 +20,10 @@ class BeautifyMap:
         self.y_min = mapHead.minY
         self.y_max = mapHead.maxY
         self.resolution = mapHead.resolution
+        # The plugin rounds bounds to the resolution grid inside its
+        # beautify worker (with a hardcoded 0.05 m), but mapIo/getMapIo and
+        # the coordinate transformer use mapHead values verbatim. Keeping
+        # mapHead values here matches the plugin's observable output.
         self.size_x = mapHead.sizeX
         self.size_y = mapHead.sizeY
 
@@ -52,6 +56,11 @@ class BeautifyMap:
         return self.map
 
     def transform(self) -> None:
+        # The plugin's transform() also calls
+        # removeIndependentRegion(all_region, black_boundary, 3, tRect).
+        # In every IJAI bundle all_region is declared as [] and never filled,
+        # so that call is a no-op: black_boundary is returned unchanged and
+        # no pixels are cleared. Not porting it deliberately.
         non_boundary_noise = []
         self.findRoiMap()
         self.expandBlackRect(4, 4, self.map[0])
