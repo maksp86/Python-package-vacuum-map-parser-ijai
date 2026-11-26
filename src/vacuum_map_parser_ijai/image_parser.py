@@ -18,9 +18,16 @@ class IjaiImageParser:
     """Ijai map image parser."""
 
     MAP_OUTSIDE = 0x00
-    MAP_WALL = 0xFF
+    MAP_WALL = 0xFF  # -1 in the signed map representation
     MAP_SCAN = 0x01
     MAP_NEW_DISCOVERED_AREA = 0x02
+    # Negative pixel types from the Mi Home plugin (SCCMapColor) converted to
+    # their unsigned byte representation after normalizeMap().
+    MAP_PATCH = 0xFE          # -2
+    MAP_CARPET = 0xFD         # -3
+    MAP_PATCH_CARPET = 0xFC   # -4
+    MAP_OBSTACLE = 0xF7       # -9
+    MAP_IGNORED_OBSTACLE = 0xE2  # -30
     MAP_ROOM_MIN = 10
     MAP_ROOM_MAX = 59
     MAP_SELECTED_ROOM_MIN = 60
@@ -48,7 +55,13 @@ class IjaiImageParser:
             IjaiImageParser.MAP_OUTSIDE: palette.get_color(SupportedColor.MAP_OUTSIDE),
             IjaiImageParser.MAP_WALL: palette.get_color(SupportedColor.MAP_WALL_V2),
             IjaiImageParser.MAP_SCAN: palette.get_color(SupportedColor.SCAN),
-            IjaiImageParser.MAP_NEW_DISCOVERED_AREA: palette.get_color(SupportedColor.NEW_DISCOVERED_AREA)}
+            IjaiImageParser.MAP_NEW_DISCOVERED_AREA: palette.get_color(SupportedColor.NEW_DISCOVERED_AREA),
+            IjaiImageParser.MAP_PATCH: palette.get_color(SupportedColor.MAP_INSIDE),
+            IjaiImageParser.MAP_CARPET: palette.get_color(SupportedColor.CARPETS),
+            IjaiImageParser.MAP_PATCH_CARPET: palette.get_color(SupportedColor.CARPETS),
+            IjaiImageParser.MAP_OBSTACLE: palette.get_color(SupportedColor.OBSTACLE),
+            IjaiImageParser.MAP_IGNORED_OBSTACLE: palette.get_color(
+                SupportedColor.IGNORED_OBSTACLE)}
 
     def parse(
         self, map_data: bytes, width: int, height: int

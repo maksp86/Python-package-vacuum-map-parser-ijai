@@ -76,6 +76,23 @@ class FormatDetectionTest(unittest.TestCase):
         self.assertIsNot(first.robot_map, second.robot_map)
 
 
+class PixelTypeTest(unittest.TestCase):
+    def test_negative_pixel_types_are_decoded(self):
+        parser = IjaiImageParser(ColorsPalette(), ImageConfig(), [])
+        for pixel in (IjaiImageParser.MAP_PATCH, IjaiImageParser.MAP_CARPET,
+                      IjaiImageParser.MAP_PATCH_CARPET,
+                      IjaiImageParser.MAP_OBSTACLE,
+                      IjaiImageParser.MAP_IGNORED_OBSTACLE):
+            with self.subTest(pixel=pixel):
+                image, rooms, cleaned = parser.parse(bytes([pixel]), 1, 1)
+                self.assertIsNotNone(image)
+                color = tuple(parser.color_map[pixel])
+                expected = color if len(color) == 4 else color + (255,)
+                self.assertEqual(image.getpixel((0, 0)), expected)
+                self.assertEqual(rooms, {})
+                self.assertEqual(cleaned, set())
+
+
 class RoomIdBandsTest(unittest.TestCase):
     def test_custom_room_id_bands_are_honored(self):
         bands = (200, 220, 250, 270)
