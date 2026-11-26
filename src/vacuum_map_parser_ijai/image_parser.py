@@ -66,10 +66,22 @@ class IjaiImageParser:
     def parse(
         self, map_data: bytes, width: int, height: int
     ) -> tuple[ImageType | None, dict[int, tuple[int, int, int, int]], set[int]]:
+        if width <= 0 or height <= 0:
+            raise ValueError(
+                f"Invalid IJAI image dimensions: {width}x{height}")
+        if len(map_data) < width * height:
+            raise ValueError(
+                f"Truncated IJAI map data: {len(map_data)} bytes "
+                f"for {width}x{height} pixels")
         rooms: dict[int, tuple[int, int, int, int]] = {}
         cleaned_areas = set()
+        room_colors: dict[int, tuple[int, ...]] = {}
         _LOGGER.debug("ijai parser: image_config = %s", self._image_config)
         scale = self._image_config.scale
+        for edge in ("left", "right", "top", "bottom"):
+            value = getattr(self._image_config.trim, edge)
+            if not 0 <= value <= 100:
+                raise ValueError(f"Invalid IJAI trim.{edge}: {value}")
         trim_left = int(self._image_config.trim.left * width / 100)
         trim_right = int(self._image_config.trim.right * width / 100)
         trim_top = int(self._image_config.trim.top * height / 100)
@@ -106,7 +118,11 @@ class IjaiImageParser:
                               min(rooms[room_number][1], room_y),
                               max(rooms[room_number][2], room_x),
                               max(rooms[room_number][3], room_y))
-                    pixels[x, y] = self._palette.get_room_color(room_number)
+                    color = room_colors.get(room_number)
+                    if color is None:
+                        color = self._palette.get_room_color(room_number)
+                        room_colors[room_number] = color
+                    pixels[x, y] = color
                 else:
                     pixels[x, y] = self._palette.get_color(
                         SupportedColor.UNKNOWN)
@@ -128,8 +144,12 @@ class IjaiImageParser:
         room_id_bands: tuple[int, int, int, int] | None = None,
     ) -> int | None:
         _LOGGER.debug("pos on image: %s", vacuum_position_on_image)
-        pixel_type = map_data[int(vacuum_position_on_image.y)
-                              * image_width + int(vacuum_position_on_image.x)]
+        px = int(vacuum_position_on_image.x)
+        py = int(vacuum_position_on_image.y)
+        if px < 0 or py < 0 or px >= image_width or \
+                (py + 1) * image_width > len(map_data):
+            return None
+        pixel_type = map_data[py * image_width + px]
         room_min, room_max, selected_min, selected_max = room_id_bands or (
             IjaiImageParser.MAP_ROOM_MIN, IjaiImageParser.MAP_ROOM_MAX,
             IjaiImageParser.MAP_SELECTED_ROOM_MIN,

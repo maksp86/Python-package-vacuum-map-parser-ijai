@@ -12,6 +12,7 @@ from vacuum_map_parser_base.config.size import Sizes
 from vacuum_map_parser_ijai.aes_decryptor import aes_encrypt, decrypt, gen_md5_key
 from vacuum_map_parser_ijai.image_parser import IjaiImageParser
 from vacuum_map_parser_ijai.map_data_parser import IjaiMapDataParser
+from vacuum_map_parser_ijai.ijai_coordinate_transforms import Transformer
 from vacuum_map_parser_ijai.status_mapping import (
     get_status_mapping,
     is_EncryptKeyTypeHex_model,
@@ -71,6 +72,18 @@ class FormatDetectionTest(unittest.TestCase):
         result = make_parser().unpack_map(encoded, **KEY_INPUTS)
         self.assertEqual(result, bytes.fromhex(plaintext))
 
+    def test_v10_base64_wrapper_after_aes_is_unwrapped(self):
+        # ijai.v10 (is2LiteIndia): AES -> hex text -> base64 -> zlib -> protobuf.
+        key = gen_md5_key(**KEY_INPUTS)
+        protobuf = b"\x08\x01\x12\x03abc"
+        inner = base64.b64encode(zlib.compress(protobuf)).decode("ascii")
+        encoded = aes_encrypt(inner.encode("ascii").hex(), key).encode("ascii")
+        self.assertEqual(make_parser().unpack_map(encoded, **KEY_INPUTS), protobuf)
+
+    def test_raw_protobuf_is_passed_through(self):
+        protobuf = b"\x08\x01\x12\x03abc"
+        self.assertEqual(make_parser().unpack_map(protobuf), protobuf)
+
     def test_parsers_do_not_share_protobuf_state(self):
         first, second = make_parser(), make_parser()
         self.assertIsNot(first.robot_map, second.robot_map)
@@ -93,6 +106,28 @@ class PixelTypeTest(unittest.TestCase):
                 self.assertEqual(cleaned, set())
 
 
+class InputValidationTest(unittest.TestCase):
+    def test_truncated_map_is_rejected(self):
+        parser = IjaiImageParser(ColorsPalette(), ImageConfig(), [])
+        with self.assertRaisesRegex(ValueError, "Truncated"):
+            parser.parse(b"\x00", 2, 2)
+
+    def test_degenerate_bounds_are_rejected(self):
+        robot_map = type("RobotMap", (), {})()
+        robot_map.mapHead = type("Head", (), {
+            "sizeX": 800, "sizeY": 800,
+            "minX": 0.0, "maxX": 0.0, "minY": 0.0, "maxY": 1.0,
+        })()
+        with self.assertRaisesRegex(ValueError, "Invalid IJAI map bounds"):
+            Transformer(robot_map)
+
+    def test_out_of_image_vacuum_position_returns_none(self):
+        point = type("Point", (), {"x": -1, "y": 0})()
+        self.assertIsNone(
+            IjaiImageParser.get_current_vacuum_room(b"\x0a", point, 1)
+        )
+
+
 class RoomIdBandsTest(unittest.TestCase):
     def test_custom_room_id_bands_are_honored(self):
         bands = (200, 220, 250, 270)
@@ -113,7 +148,8 @@ class ModelRegistryTest(unittest.TestCase):
         self.assertTrue(is_EncryptKeyTypeHex_model("xiaomi.vacuum.b106bk"))
         self.assertTrue(is_K3_model("xiaomi.vacuum.d106gl"))
         self.assertTrue(is_EncryptKeyTypeHex_model("xiaomi.vacuum.d106gl"))
-        self.assertTrue(is_K3_model("xiaomi.vacuum.c101eu"))
+        # c101eu's own plugin does not list c101eu in isK3().
+        self.assertFalse(is_K3_model("xiaomi.vacuum.c101eu"))
 
     def test_encryption_support_registry(self):
         self.assertIs(is_map_encrypted_model("ijai.vacuum.v10"), False)

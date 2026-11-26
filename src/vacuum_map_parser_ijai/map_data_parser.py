@@ -1,5 +1,7 @@
 """Ijai map parser."""
 
+import base64
+import binascii
 import logging
 import math
 import zlib
@@ -12,6 +14,7 @@ from vacuum_map_parser_base.config.size import Sizes
 from vacuum_map_parser_base.config.text import Text
 from vacuum_map_parser_base.map_data import Area, ImageData, MapData, Path, Point, Room, Wall, Zone
 from vacuum_map_parser_base.map_data_parser import MapDataParser
+from google.protobuf.message import DecodeError
 
 import vacuum_map_parser_ijai.beautify_min as Beautify
 import vacuum_map_parser_ijai.RobotMap_pb2 as RobotMap
@@ -61,6 +64,10 @@ class IjaiMapDataParser(MapDataParser):
         """
         if raw_encoded[:2] in (b"\x78\x9c", b"\x78\x01", b"\x78\xda"):
             return zlib.decompress(raw_encoded)
+        # Already-unwrapped protobuf (field 1, wire type 2) may be passed in
+        # by callers that cache the decoded payload themselves.
+        if raw_encoded[:1] == b"\x08":
+            return raw_encoded
 
         wifi_sn = kwargs.get('wifi_sn', kwargs.get('wifi_info_sn'))
         decrypted = decrypt(
@@ -73,13 +80,28 @@ class IjaiMapDataParser(MapDataParser):
         )
         if decrypted[:2] in (b"\x78\x9c", b"\x78\x01", b"\x78\xda"):
             return zlib.decompress(decrypted)
+        # ijai.v10 (is2LiteIndia) wraps the inflatable blob in base64 *after*
+        # the AES layer: AES -> hex text -> base64 -> zlib -> protobuf.
+        # Detect the ASCII base64 form without affecting the common path.
+        if decrypted:
+            try:
+                inner = base64.b64decode(b"".join(decrypted.split()), validate=True)
+            except (binascii.Error, ValueError):  # pragma: no cover - defensive
+                inner = b""
+            if inner[:2] in (b"\x78\x9c", b"\x78\x01", b"\x78\xda"):
+                return zlib.decompress(inner)
+            if inner[:1] == b"\x08":
+                return inner
         # Some firmware uploads the protobuf directly after unpadding.
         return decrypted
 
     def parse(self, raw: bytes, *args: Any, **kwargs: Any) -> MapData:
         map_data = MapData(0, 1)
 
-        self.robot_map.ParseFromString(raw)
+        try:
+            self.robot_map.ParseFromString(raw)
+        except DecodeError as err:
+            raise ValueError("Invalid IJAI protobuf payload") from err
         # pylint: disable=W0201
         self.coord_transformer = Transformer(self.robot_map)
 
@@ -130,7 +152,8 @@ class IjaiMapDataParser(MapDataParser):
                     self.robot_map.mapHead.sizeX,
                     self._room_id_bands,
                 )
-                if map_data.vacuum_room is not None:
+                if (map_data.vacuum_room is not None
+                        and map_data.vacuum_room in map_data.rooms):
                     map_data.vacuum_room_name = map_data.rooms[map_data.vacuum_room].name
                 _LOGGER.debug("current vacuum room: %s", map_data.vacuum_room)
 
@@ -144,13 +167,21 @@ class IjaiMapDataParser(MapDataParser):
         image_top = 0
         image_width = self.robot_map.mapHead.sizeX
         image_height = self.robot_map.mapHead.sizeY
+        if image_width <= 0 or image_height <= 0:
+            raise ValueError(
+                f"Invalid IJAI map dimensions: {image_width}x{image_height}")
         image_size = image_height * image_width
+        map_pixels = self.robot_map.mapData.mapData
+        if len(map_pixels) < image_size:
+            raise ValueError(
+                f"Truncated IJAI map data: {len(map_pixels)} bytes "
+                f"for {image_width}x{image_height} pixels")
         _LOGGER.debug("width: %d, height: %d", image_width, image_height)
 
-        # Non painted map tranformation
+        # Non painted map tranformation. Build the set once instead of
+        # materialising a second symmetric-difference set.
         if (
-                len(set(self.robot_map.mapData.mapData).symmetric_difference(
-                    [0, 128, 127])) == 0
+                set(map_pixels) == {0, 128, 127}
                 and len(self.robot_map.roomChain) > 0
                 and self.robot_map.mapType == 0):
             buautify_obj = Beautify.BeautifyMap(self.robot_map.mapHead)
@@ -160,9 +191,10 @@ class IjaiMapDataParser(MapDataParser):
             buautify_obj.fillInternalObstacles()
             buautify_obj.normalizeMap()
             self.robot_map.mapData.mapData = bytes(buautify_obj.getMap())
+            map_pixels = self.robot_map.mapData.mapData
 
         image, rooms_raw, cleaned_areas = self._image_parser.parse(
-            self.robot_map.mapData.mapData, image_width, image_height)
+            map_pixels, image_width, image_height)
         if image is None:
             image = self._image_generator.create_empty_map_image()
         _LOGGER.debug("img: number of rooms: %d, numbers: %s",
@@ -204,7 +236,11 @@ class IjaiMapDataParser(MapDataParser):
         no_mop_areas = []
 
         for virtualWall in self.robot_map.virtualWalls:
-            p1, p2, p3, p4 = virtualWall.points
+            if len(virtualWall.points) < 4:
+                _LOGGER.warning("Skipping virtual wall with %d points",
+                                len(virtualWall.points))
+                continue
+            p1, p2, p3, p4 = virtualWall.points[:4]
 
             if virtualWall.type == IjaiMapDataParser.VIRTUALWALL_TYPE_WALL:
                 walls.append(Wall(p1.x, p1.y, p3.x, p3.y))
@@ -219,6 +255,10 @@ class IjaiMapDataParser(MapDataParser):
     def _parse_cleaning_zones(self) -> list[Zone]:
         zones = []
         for areaInfo in self.robot_map.areasInfo:
+            if len(areaInfo.points) < 3:
+                _LOGGER.warning("Skipping zone with %d points",
+                                len(areaInfo.points))
+                continue
             zones.append(Zone(areaInfo.points[0].x,
                               areaInfo.points[0].y,
                               areaInfo.points[2].x,

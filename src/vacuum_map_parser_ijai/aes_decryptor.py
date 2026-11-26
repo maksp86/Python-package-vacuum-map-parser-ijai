@@ -25,13 +25,24 @@ def aes_decrypt(data: bytes, key: str, isEncryptKeyTypeHex: bool) -> bytes:
     if isEncryptKeyTypeHex:
         parsedKey = bytes.fromhex(key)
 
+    if len(parsedKey) not in (16, 24, 32):
+        raise ValueError(
+            f"Invalid IJAI AES key length: {len(parsedKey)} bytes")
+    if not data or len(data) % AES.block_size:
+        raise ValueError(
+            "IJAI map payload must be a non-empty multiple of the AES block size")
+
     cipher = AES.new(parsedKey, AES.MODE_ECB)
 
     decryptedBytes = cipher.decrypt(data)
 
-    decryptedData = unpad(decryptedBytes, AES.block_size, 'pkcs7')
-
-    return bytes.fromhex(decryptedData.decode("utf-8"))
+    try:
+        decryptedData = unpad(decryptedBytes, AES.block_size, 'pkcs7')
+        return bytes.fromhex(decryptedData.decode("utf-8"))
+    except (ValueError, UnicodeDecodeError, binascii.Error) as err:
+        raise ValueError(
+            "IJAI map decryption failed: wrong key or truncated payload"
+        ) from err
 
 
 def md5key(string: str, model: str, device_mac: str) -> str:
@@ -82,7 +93,11 @@ def decrypt(data: bytes, wifi_info_sn: str,
             model: str, device_mac: str) -> bytes:
     # Cloud payloads are base64 text, sometimes wrapped across lines. Feeding
     # a wrapped blob to AES produced "Data must be aligned to block boundary".
-    compact = bytes(c for c in data if c not in b"\r\n \t")
+    # bytes.split() with no separator strips all ASCII whitespace in C,
+    # much faster than a per-byte Python generator on multi-MB payloads.
+    compact = b"".join(data.split())
+    if len(compact) < 10:
+        raise ValueError("IJAI map payload is too short")
     try:
         data = base64.b64decode(compact, validate=True)
     except (binascii.Error, ValueError) as err:

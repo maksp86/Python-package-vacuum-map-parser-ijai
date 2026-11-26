@@ -75,7 +75,9 @@ _IsEncryptKeyTypeHex_Models = {
 _K3_Models = {
     "v13", "v14", "v15", "v17", "v18", "v19", "v21",
     "sz02", "tr", "eu", "b106",  # b106 covers b106bk/b106eu/b106tr
-    "c101", "c101eu", "c103", "c104", "cmv3", "d106gl",
+    "c101", "c103", "c104", "cmv3", "d106gl",
+    # c101eu is deliberately absent: its own plugin (xiaomi.vacuum.c101eu)
+    # lists only v14/v21/c101/c103 in isK3(), so it uses the legacy endpoint.
 }
 
 # Suffix -> plugin ProjectType code for devices whose Mi Home plugin uses a
