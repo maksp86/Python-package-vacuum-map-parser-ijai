@@ -156,8 +156,14 @@ class ModelRegistryTest(unittest.TestCase):
         self.assertIs(is_map_encrypted_model("ijai.vacuum.v3"), True)
         self.assertIsNone(is_map_encrypted_model("unknown.vacuum.v1"))
 
-    def test_h50_status_uses_piid_2(self):
-        self.assertEqual(get_status_mapping("xiaomi.vacuum.ov43gb").piid, 2)
+    def test_non_ijai_status_quirks_are_not_in_registry(self):
+        # Dreame/Xiaomi-JSON models must not be routed through IJAI mappings.
+        for model in ("xiaomi.vacuum.ov43gb", "xiaomi.vacuum.c102gl",
+                      "xiaomi.vacuum.d103cn", "xiaomi.vacuum.b108gl"):
+            with self.subTest(model=model):
+                self.assertEqual(get_status_mapping(model).piid, 1)
+        # IJAI models keep the standard status property.
+        self.assertEqual(get_status_mapping("ijai.vacuum.v3").piid, 1)
 
 
 if __name__ == "__main__":

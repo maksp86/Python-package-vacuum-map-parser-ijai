@@ -16,50 +16,12 @@ class IjaiVacuumStatusMapping:
     idle_at: tuple[int, ...] = (0, 1, 2, 4, 8, 10)
 
 
-_NON_STANDARD_STATUS_PROP = [
-    (
-        [
-            "xiaomi.vacuum.c107",
-            "xiaomi.vacuum.d101",
-            "xiaomi.vacuum.d102gl",
-            "xiaomi.vacuum.d102ev",
-            "xiaomi.vacuum.d109gl",
-        ],
-        IjaiVacuumStatusMapping(idle_at=(1, 2, 5, 9, 11, 12, 13, 14, 15, 18))
-    ),
-
-    (
-        [
-            "xiaomi.vacuum.c108"
-        ],
-        IjaiVacuumStatusMapping(idle_at=(1, 3, 4, 5, 7))
-    ),
-
-    (
-        [
-            "xiaomi.vacuum.b108gl"
-        ],
-        IjaiVacuumStatusMapping(idle_at=(1, 2, 5, 8, 10))
-    ),
-
-    (
-        [
-            "xiaomi.vacuum.c102gl",
-            "xiaomi.vacuum.c102cn",
-            "xiaomi.vacuum.d103cn",
-            "xiaomi.vacuum.d110ch",
-        ],
-        IjaiVacuumStatusMapping(piid=2,
-                                idle_at=(2, 3, 4, 6, 8, 9, 13, 19, 21, 22, 30))
-    ),
-
-    # H50: piid 1 is the firmware version string, status lives at piid 2.
-    # See PiotrMachowski/...-Xiaomi-Cloud-Map-Extractor#764.
-    (
-        ["xiaomi.vacuum.ov43gb"],
-        IjaiVacuumStatusMapping(piid=2, idle_at=(1, 2, 5, 8, 9, 10))
-    )
-]
+# Non-IJAI status quirks (Dreame / Xiaomi-JSON models such as c102gl,
+# d103cn, ov43gb, b108gl, c107/d101/d102*) were removed from this registry.
+# They never produce an IJAI protobuf map and are routed to other parsers;
+# their piid/idle_at tables belong to the integration layer.
+# IJAI models in the current registry all use siid=2/piid=1.
+_NON_STANDARD_STATUS_PROP: list[tuple[list[str], IjaiVacuumStatusMapping]] = []
 
 # Model lists below are transcribed from the Mi Home plugins
 # (`com.ijai.vacuum.spec.v1`, see progress/04-plugin-algorithms.md).
