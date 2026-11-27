@@ -59,7 +59,7 @@ class IjaiMapDataParser(MapDataParser):
 
         Three container variants are supported:
         * raw zlib → protobuf (unencrypted uploads, e.g. ijai.v2/v10);
-        * base64 AES-ECB → hex → zlib → protobuf (the common cloud format);
+        * base64 (or raw) AES-ECB → hex → zlib → protobuf (cloud formats);
         * already-decrypted protobuf (defensive fallback).
         """
         if raw_encoded[:2] in (b"\x78\x9c", b"\x78\x01", b"\x78\xda"):

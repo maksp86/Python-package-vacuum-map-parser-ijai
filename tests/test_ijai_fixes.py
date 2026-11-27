@@ -56,6 +56,13 @@ class KeyInputTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "base64"):
             decrypt(b"not-base64!!", **KEY_INPUTS)
 
+    def test_raw_aes_ciphertext_is_accepted(self):
+        # c103 via get_interim_file_url_pro returns raw ciphertext, not base64.
+        key = gen_md5_key(**KEY_INPUTS)
+        plaintext = "08011203abcdef"
+        ciphertext = base64.b64decode(aes_encrypt(plaintext, key))
+        self.assertEqual(decrypt(ciphertext, **KEY_INPUTS), bytes.fromhex(plaintext))
+
 
 class FormatDetectionTest(unittest.TestCase):
     def test_raw_zlib_map_needs_no_key_inputs(self):
@@ -71,6 +78,13 @@ class FormatDetectionTest(unittest.TestCase):
         encoded = aes_encrypt(plaintext, key).encode("ascii")
         result = make_parser().unpack_map(encoded, **KEY_INPUTS)
         self.assertEqual(result, bytes.fromhex(plaintext))
+
+    def test_raw_aes_ciphertext_with_zlib_is_unwrapped(self):
+        key = gen_md5_key(**KEY_INPUTS)
+        protobuf = b"\x08\x01\x12\x03abc"
+        ciphertext = base64.b64decode(
+            aes_encrypt(zlib.compress(protobuf).hex(), key))
+        self.assertEqual(make_parser().unpack_map(ciphertext, **KEY_INPUTS), protobuf)
 
     def test_v10_base64_wrapper_after_aes_is_unwrapped(self):
         # ijai.v10 (is2LiteIndia): AES -> hex text -> base64 -> zlib -> protobuf.
