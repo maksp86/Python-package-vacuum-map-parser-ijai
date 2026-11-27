@@ -61,7 +61,11 @@ class KeyInputTest(unittest.TestCase):
         key = gen_md5_key(**KEY_INPUTS)
         plaintext = "08011203abcdef"
         ciphertext = base64.b64decode(aes_encrypt(plaintext, key))
-        self.assertEqual(decrypt(ciphertext, **KEY_INPUTS), bytes.fromhex(plaintext))
+        expected = bytes.fromhex(plaintext)
+        self.assertEqual(decrypt(ciphertext, **KEY_INPUTS), expected)
+        # Equivalent to the old base64 encode -> decode round-trip.
+        self.assertEqual(
+            decrypt(base64.b64encode(ciphertext), **KEY_INPUTS), expected)
 
 
 class FormatDetectionTest(unittest.TestCase):
