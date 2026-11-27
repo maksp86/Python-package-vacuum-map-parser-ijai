@@ -14,7 +14,6 @@ _LOGGER = logging.getLogger(__name__)
 
 
 class IjaiImageParser:
-
     """Ijai map image parser."""
 
     MAP_OUTSIDE = 0x00
@@ -23,10 +22,10 @@ class IjaiImageParser:
     MAP_NEW_DISCOVERED_AREA = 0x02
     # Negative pixel types from the Mi Home plugin (SCCMapColor) converted to
     # their unsigned byte representation after normalizeMap().
-    MAP_PATCH = 0xFE          # -2
-    MAP_CARPET = 0xFD         # -3
-    MAP_PATCH_CARPET = 0xFC   # -4
-    MAP_OBSTACLE = 0xF7       # -9
+    MAP_PATCH = 0xFE  # -2
+    MAP_CARPET = 0xFD  # -3
+    MAP_PATCH_CARPET = 0xFC  # -4
+    MAP_OBSTACLE = 0xF7  # -9
     MAP_IGNORED_OBSTACLE = 0xE2  # -30
     MAP_ROOM_MIN = 10
     MAP_ROOM_MAX = 59
@@ -46,11 +45,12 @@ class IjaiImageParser:
         # Some firmware uses room ids outside the historical 10..109 bands.
         # Consumers can override them instead of patching the parser.
         bands = room_id_bands or (
-            self.MAP_ROOM_MIN, self.MAP_ROOM_MAX,
-            self.MAP_SELECTED_ROOM_MIN, self.MAP_SELECTED_ROOM_MAX,
+            self.MAP_ROOM_MIN,
+            self.MAP_ROOM_MAX,
+            self.MAP_SELECTED_ROOM_MIN,
+            self.MAP_SELECTED_ROOM_MAX,
         )
-        self.room_id_min, self.room_id_max, \
-            self.selected_room_min, self.selected_room_max = bands
+        self.room_id_min, self.room_id_max, self.selected_room_min, self.selected_room_max = bands
         self.color_map = {
             IjaiImageParser.MAP_OUTSIDE: palette.get_color(SupportedColor.MAP_OUTSIDE),
             IjaiImageParser.MAP_WALL: palette.get_color(SupportedColor.MAP_WALL_V2),
@@ -60,19 +60,16 @@ class IjaiImageParser:
             IjaiImageParser.MAP_CARPET: palette.get_color(SupportedColor.CARPETS),
             IjaiImageParser.MAP_PATCH_CARPET: palette.get_color(SupportedColor.CARPETS),
             IjaiImageParser.MAP_OBSTACLE: palette.get_color(SupportedColor.OBSTACLE),
-            IjaiImageParser.MAP_IGNORED_OBSTACLE: palette.get_color(
-                SupportedColor.IGNORED_OBSTACLE)}
+            IjaiImageParser.MAP_IGNORED_OBSTACLE: palette.get_color(SupportedColor.IGNORED_OBSTACLE),
+        }
 
     def parse(
         self, map_data: bytes, width: int, height: int
     ) -> tuple[ImageType | None, dict[int, tuple[int, int, int, int]], set[int]]:
         if width <= 0 or height <= 0:
-            raise ValueError(
-                f"Invalid IJAI image dimensions: {width}x{height}")
+            raise ValueError(f"Invalid IJAI image dimensions: {width}x{height}")
         if len(map_data) < width * height:
-            raise ValueError(
-                f"Truncated IJAI map data: {len(map_data)} bytes "
-                f"for {width}x{height} pixels")
+            raise ValueError(f"Truncated IJAI map data: {len(map_data)} bytes " f"for {width}x{height} pixels")
         rooms: dict[int, tuple[int, int, int, int]] = {}
         cleaned_areas = set()
         room_colors: dict[int, tuple[int, ...]] = {}
@@ -91,17 +88,21 @@ class IjaiImageParser:
         if trimmed_width == 0 or trimmed_height == 0:
             return None, {}, set()
 
-        image = Image.new('RGBA', (trimmed_width, trimmed_height))
+        image = Image.new("RGBA", (trimmed_width, trimmed_height))
         pixels = image.load()
-        _LOGGER.debug("trim_bottom = %s, trim_top = %s, trim_left = %s, trim_right = %s",
-                      trim_bottom, trim_top, trim_left, trim_right)
+        _LOGGER.debug(
+            "trim_bottom = %s, trim_top = %s, trim_left = %s, trim_right = %s",
+            trim_bottom,
+            trim_top,
+            trim_left,
+            trim_right,
+        )
         unknown_pixels = set()
         for img_y in range(trimmed_height):
             y = trimmed_height - 1 - img_y
             for img_x in range(trimmed_width):
                 x = img_x
-                pixel_type = map_data[(img_y + trim_bottom)
-                                      * width + x + trim_left]
+                pixel_type = map_data[(img_y + trim_bottom) * width + x + trim_left]
                 if pixel_type in self.color_map:
                     pixels[x, y] = self.color_map[pixel_type]
                 elif self.room_id_min <= pixel_type <= self.selected_room_max:
@@ -109,31 +110,31 @@ class IjaiImageParser:
                     room_y = img_y + trim_bottom
                     room_number = pixel_type
                     if pixel_type >= self.selected_room_min:
-                        room_number = pixel_type - self.selected_room_min + \
-                            self.room_id_min
+                        room_number = pixel_type - self.selected_room_min + self.room_id_min
                         cleaned_areas.add(room_number)
-                    rooms[room_number] = (room_x, room_y, room_x, room_y) \
-                        if room_number not in rooms \
-                        else (min(rooms[room_number][0], room_x),
-                              min(rooms[room_number][1], room_y),
-                              max(rooms[room_number][2], room_x),
-                              max(rooms[room_number][3], room_y))
+                    rooms[room_number] = (
+                        (room_x, room_y, room_x, room_y)
+                        if room_number not in rooms
+                        else (
+                            min(rooms[room_number][0], room_x),
+                            min(rooms[room_number][1], room_y),
+                            max(rooms[room_number][2], room_x),
+                            max(rooms[room_number][3], room_y),
+                        )
+                    )
                     color = room_colors.get(room_number)
                     if color is None:
                         color = self._palette.get_room_color(room_number)
                         room_colors[room_number] = color
                     pixels[x, y] = color
                 else:
-                    pixels[x, y] = self._palette.get_color(
-                        SupportedColor.UNKNOWN)
+                    pixels[x, y] = self._palette.get_color(SupportedColor.UNKNOWN)
                     unknown_pixels.add(pixel_type)
-                    _LOGGER.debug(
-                        "unknown pixel [%s,%s] = %s", x, y, pixel_type)
+                    _LOGGER.debug("unknown pixel [%s,%s] = %s", x, y, pixel_type)
         if self._image_config.scale != 1 and trimmed_width != 0 and trimmed_height != 0:
-            image = image.resize(
-                (int(trimmed_width * scale), int(trimmed_height * scale)), resample=Resampling.NEAREST)
+            image = image.resize((int(trimmed_width * scale), int(trimmed_height * scale)), resample=Resampling.NEAREST)
         if len(unknown_pixels) > 0:
-            _LOGGER.warning('unknown pixel_types: %s', unknown_pixels)
+            _LOGGER.warning("unknown pixel_types: %s", unknown_pixels)
         return image, rooms, cleaned_areas
 
     @staticmethod
@@ -146,12 +147,12 @@ class IjaiImageParser:
         _LOGGER.debug("pos on image: %s", vacuum_position_on_image)
         px = int(vacuum_position_on_image.x)
         py = int(vacuum_position_on_image.y)
-        if px < 0 or py < 0 or px >= image_width or \
-                (py + 1) * image_width > len(map_data):
+        if px < 0 or py < 0 or px >= image_width or (py + 1) * image_width > len(map_data):
             return None
         pixel_type = map_data[py * image_width + px]
         room_min, room_max, selected_min, selected_max = room_id_bands or (
-            IjaiImageParser.MAP_ROOM_MIN, IjaiImageParser.MAP_ROOM_MAX,
+            IjaiImageParser.MAP_ROOM_MIN,
+            IjaiImageParser.MAP_ROOM_MAX,
             IjaiImageParser.MAP_SELECTED_ROOM_MIN,
             IjaiImageParser.MAP_SELECTED_ROOM_MAX,
         )
