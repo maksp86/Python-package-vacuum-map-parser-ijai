@@ -62,14 +62,17 @@ _MAP_ENCRYPT_MODELS = {
     "xiaomi.vacuum.d106gl",
     "deerma.vacuum.a2403", "deerma.vacuum.a2404", "deerma.vacuum.a2509",
     "viomi.vacuum.v49", "viomi.vacuum.v60",
-    "roidmi.vacuum.v62", "szkj.vacuum.fc01eu", "szkj.vacuum.mjfc01",
+    "roidmi.vacuum.v62", "szkj.vacuum.fc01eu",
     "chuangmi.vacuum.719a02",
 }
 
 # Models that do not expose map-encrypt and upload raw zlib/protobuf frames.
 _NO_MAP_ENCRYPT_MODELS = {
+    # Confirmed by MIoT spec: these IJAI-signature devices do not expose
+    # siid 7 / piid 55 (map-encrypt) and upload unencrypted frames.
     "ijai.vacuum.v10", "ijai.vacuum.v16",
     "xiaomi.vacuum.b112", "xiaomi.vacuum.b112bk", "xiaomi.vacuum.b112gl",
+    "szkj.vacuum.mjfc01", "viomi.vacuum.v45",
 }
 
 

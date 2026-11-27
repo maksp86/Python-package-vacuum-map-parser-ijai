@@ -154,6 +154,8 @@ class ModelRegistryTest(unittest.TestCase):
     def test_encryption_support_registry(self):
         self.assertIs(is_map_encrypted_model("ijai.vacuum.v10"), False)
         self.assertIs(is_map_encrypted_model("ijai.vacuum.v3"), True)
+        self.assertIs(is_map_encrypted_model("szkj.vacuum.mjfc01"), False)
+        self.assertIs(is_map_encrypted_model("viomi.vacuum.v45"), False)
         self.assertIsNone(is_map_encrypted_model("unknown.vacuum.v1"))
 
     def test_non_ijai_status_quirks_are_not_in_registry(self):
