@@ -54,18 +54,19 @@ parsed_map = parser.parse(unpacked_map)
 Support is determined by the Mi Home plugin package (`com.ijai.vacuum.spec.v1`)
 and the MIoT spec signature, not by the model prefix alone.
 
-**Confirmed by a Mi Home plugin** (a real map was checked for `xiaomi.vacuum.c103`):
+**Confirmed by a Mi Home plugin** (a real map was checked for `xiaomi.vacuum.c103`;
+`b106eu` was verified with the S12 plugin and tested by a user):
 
 - `deerma.vacuum.a2403`
-- `ijai.vacuum.v1`, `v2`, `v3`, `v10`, `v13`, `v14`, `v17`, `v19`
-- `xiaomi.vacuum.b106bk`, `c101`, `c101eu`, `c103`, `c104`, `d106gl`
+- `ijai.vacuum.v1`, `v2`, `v3`, `v10`, `v13`, `v14`, `v17`, `v18`, `v19`
+- `xiaomi.vacuum.b106bk`, `b106eu`, `c101`, `c101eu`, `c103`, `c104`, `d106gl`
 
 **Expected from the MIoT spec signature**, but no plugin or real map was available
 for verification — treat these as best-effort:
 
 - `deerma.vacuum.a2404`, `a2509`
-- `ijai.vacuum.v15`, `v16`, `v18`
-- `xiaomi.vacuum.b106eu`, `b112`, `b112bk`, `b112gl`
+- `ijai.vacuum.v15`, `v16`
+- `xiaomi.vacuum.b112`, `b112bk`, `b112gl`
 - `chuangmi.vacuum.719a02`, `roidmi.vacuum.v62`
 - `szkj.vacuum.fc01eu`, `mjfc01`
 - `viomi.vacuum.v45`, `v49`, `v60`
