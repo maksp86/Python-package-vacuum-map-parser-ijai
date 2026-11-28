@@ -51,21 +51,49 @@ parsed_map = parser.parse(unpacked_map)
   
 ## Supported vacuums
 
-Devices are identified by their Mi Home plugin (`com.ijai.vacuum.spec.v1`) and
-MIoT spec signature, not by model prefix alone. Verified/expected families:
+Support is determined by the Mi Home plugin package (`com.ijai.vacuum.spec.v1`)
+and the MIoT spec signature, not by the model prefix alone.
 
-- `ijai.vacuum.v1`, `v2`, `v3`, `v10`, `v13`, `v14`, `v15`, `v16`, `v17`, `v18`, `v19`
-- `xiaomi.vacuum.b106bk`, `b106eu`, `c101`, `c101eu`, `c103`, `c104`, `d106gl`
-- `deerma.vacuum.a2403`, `a2404`, `a2509`
+**Confirmed by a Mi Home plugin** (a real map was checked for `xiaomi.vacuum.c103`):
+
+- `deerma.vacuum.a2403`
+- `ijai.vacuum.v1`, `v2`, `v3`, `v10`, `v13`, `v14`, `v17`, `v19`
+- `xiaomi.vacuum.b106bk`, `c101`, `c101eu`, `c103`, `c104`, `d106gl`
+
+**Expected from the MIoT spec signature**, but no plugin or real map was available
+for verification — treat these as best-effort:
+
+- `deerma.vacuum.a2404`, `a2509`
+- `ijai.vacuum.v15`, `v16`, `v18`
+- `xiaomi.vacuum.b106eu`, `b112`, `b112bk`, `b112gl`
+- `chuangmi.vacuum.719a02`, `roidmi.vacuum.v62`
+- `szkj.vacuum.fc01eu`, `mjfc01`
 - `viomi.vacuum.v45`, `v49`, `v60`
-- `roidmi.vacuum.v62`, `szkj.vacuum.fc01eu`, `szkj.vacuum.mjfc01`, `chuangmi.vacuum.719a02`
 
-Other `xiaomi.vacuum.*` devices (for example `c102gl`, `d103cn`, `ov*`,
-`b108gl`) use Xiaomi-JSON or Dreame map formats and need a different parser.
+`viomi.vacuum.v45`, `szkj.vacuum.mjfc01`, `xiaomi.vacuum.b112*`, `ijai.vacuum.v10`
+and `v16` do not expose `map-encrypt`; they upload unencrypted frames.
+
+**Not supported:** Xiaomi-JSON and Dreame devices such as `xiaomi.vacuum.c102gl`,
+`c102cn`, `d103cn`, `d110ch`, `ov42gl`, `ov43gb`, `b108gl`, `c107`, `d101`,
+`d102gl`, `d102ev`, `d109gl` and `c108`. They need their own parser.
+
+## Payload formats
+
+`unpack_map()` accepts encrypted base64 text, raw AES ciphertext, raw zlib
+frames and already-decoded protobuf. The key inputs are `wifi_sn`, `owner_id`,
+`device_id`, `model` and `device_mac`; all are required for encrypted maps.
+`is_K3_model()` and `is_EncryptKeyTypeHex_model()` are public helpers for
+endpoint and key-type selection (`c101eu` is deliberately not K3).
 
 Room id bands used for pixel decoding default to `10..59` / `60..109`.
 If a device uses different ids, pass `room_id_bands=(min, max, selected_min, selected_max)`
 to `IjaiMapDataParser(...)`.
+
+## Upgrading from 0.1.1
+
+`IjaiMapDataParser.robot_map` is now per-instance, not a class attribute.
+Integrations that patched `_parse_rooms` through the class must use
+`parser.robot_map` instead.
 
 *If you got another vacuum to work, please tell us.*
 

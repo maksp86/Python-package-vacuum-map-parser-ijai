@@ -25,6 +25,7 @@ packages = [{ include = "vacuum_map_parser_ijai", from = "src" }]
 python = "^3.11"
 Pillow = "*"
 pycryptodome = "*"
+protobuf = "*"
 
 vacuum-map-parser-base = ">=0.1.5"
 
