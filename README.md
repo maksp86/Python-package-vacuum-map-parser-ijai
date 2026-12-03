@@ -55,10 +55,12 @@ Support is determined by the Mi Home plugin package (`com.ijai.vacuum.spec.v1`)
 and the MIoT spec signature, not by the model prefix alone.
 
 **Confirmed by a Mi Home plugin** (a real map was checked for `xiaomi.vacuum.c103`;
-`b106eu` was verified with the S12 plugin and tested by a user):
+`b106eu` was verified with the S12 plugin and tested by a user; `viomi.vacuum.v45`
+was confirmed with its own IJAI bundle, plugin id `1008219`):
 
 - `deerma.vacuum.a2403`
 - `ijai.vacuum.v1`, `v2`, `v3`, `v10`, `v13`, `v14`, `v17`, `v18`, `v19`
+- `viomi.vacuum.v45`
 - `xiaomi.vacuum.b106bk`, `b106eu`, `c101`, `c101eu`, `c103`, `c104`, `d106gl`
 
 **Expected from the MIoT spec signature**, but no plugin or real map was available
@@ -69,14 +71,19 @@ for verification — treat these as best-effort:
 - `xiaomi.vacuum.b112`, `b112bk`, `b112gl`
 - `chuangmi.vacuum.719a02`, `roidmi.vacuum.v62`
 - `szkj.vacuum.fc01eu`, `mjfc01`
-- `viomi.vacuum.v45`, `v49`, `v60`
+- `viomi.vacuum.v49`, `v60`
 
 `viomi.vacuum.v45`, `szkj.vacuum.mjfc01`, `xiaomi.vacuum.b112*`, `ijai.vacuum.v10`
-and `v16` do not expose `map-encrypt`; they upload unencrypted frames.
+and `v16` do not expose `map-encrypt`; they upload unencrypted frames. For `v45`
+this is also enforced in its plugin: decryption needs both `map-encrypt = 1` and
+`isSupportEncrypt()`, which is only true for `cmv3`.
 
 **Not supported:** Xiaomi-JSON and Dreame devices such as `xiaomi.vacuum.c102gl`,
 `c102cn`, `d103cn`, `d110ch`, `ov42gl`, `ov43gb`, `b108gl`, `c107`, `d101`,
-`d102gl`, `d102ev`, `d109gl` and `c108`. They need their own parser.
+`d102gl`, `d102ev`, `d109gl` and `c108`. They need their own parser. The same
+applies to `roidmi.vacuum.v60` (`roidmi.vacuum.v60` plugin) and the older Viomi
+LD series (`com.viomi.vacuum.ld`): neither bundle contains the IJAI map schema,
+AES or zlib, so their maps use a different pipeline.
 
 ## Payload formats
 

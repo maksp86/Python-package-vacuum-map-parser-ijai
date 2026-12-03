@@ -207,6 +207,9 @@ class ModelRegistryTest(unittest.TestCase):
         self.assertTrue(is_EncryptKeyTypeHex_model("xiaomi.vacuum.b106eu"))
         self.assertTrue(is_K3_model("ijai.vacuum.v18"))
         self.assertFalse(is_K3_model("xiaomi.vacuum.c101eu"))
+        # viomi.vacuum.v45 (plugin 1008219) is not K3 and uses a plain key.
+        self.assertFalse(is_K3_model("viomi.vacuum.v45"))
+        self.assertFalse(is_EncryptKeyTypeHex_model("viomi.vacuum.v45"))
 
     def test_encryption_support_registry(self):
         self.assertIs(is_map_encrypted_model("ijai.vacuum.v10"), False)
