@@ -45,7 +45,7 @@ def aes_decrypt(data: bytes, key: str, isEncryptKeyTypeHex: bool) -> bytes:
 def md5key(string: str, model: str, device_mac: str) -> str:
     pjstr = "".join(device_mac.lower().split(":"))
 
-    tempModel = model.split(".")[-1]
+    tempModel = model.split(".")[-1].lower()
 
     if len(tempModel) == 2:
         tempModel = "00" + tempModel
@@ -64,8 +64,6 @@ def md5key(string: str, model: str, device_mac: str) -> str:
 
 
 def gen_md5_key(wifi_info_sn: str, owner_id: str, device_id: str, model: str, device_mac: str) -> str:
-    # Mi Home only derives a key when all three identifiers exist. Without
-    # this check None leaked into str.join and raised an opaque TypeError.
     inputs = {
         "wifi_sn": wifi_info_sn,
         "owner_id": owner_id,
@@ -81,9 +79,7 @@ def gen_md5_key(wifi_info_sn: str, owner_id: str, device_id: str, model: str, de
 
 
 def decrypt(data: bytes, wifi_info_sn: str, owner_id: str, device_id: str, model: str, device_mac: str) -> bytes:
-    # Cloud payloads are either base64 text or raw AES ciphertext. Strip
-    # whitespace only from the text form; a raw blob may legitimately contain
-    # bytes equal to CR, LF or space.
+    # Strip whitespace only from base64 text: raw ciphertext may contain it.
     if data and all(byte in _BASE64_TEXT_CHARS for byte in data):
         compact = b"".join(data.split())
         if len(compact) < 10:

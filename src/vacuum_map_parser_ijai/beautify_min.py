@@ -15,8 +15,7 @@ class BeautifyMap:
         self.y_min = mapHead.minY
         self.y_max = mapHead.maxY
         self.resolution = mapHead.resolution
-        # The plugin rounds bounds in its beautify worker, but coordinate
-        # transforms use mapHead verbatim. Keep it that way here too.
+        # Coordinate transforms use mapHead verbatim, so keep it unrounded.
         self.size_x = mapHead.sizeX
         self.size_y = mapHead.sizeY
 
@@ -34,7 +33,6 @@ class BeautifyMap:
         self.map = tempArray
 
     def normalizeMap(self) -> None:
-        # normalizing all data to bytes and values suitable for map_data_parser
         for i in range(len(self.map)):
             if self.map[i] < 0:
                 self.map[i] = (256 + self.map[i]) % 256
@@ -49,8 +47,7 @@ class BeautifyMap:
         return self.map
 
     def transform(self) -> None:
-        # The plugin's removeIndependentRegion receives an empty all_region
-        # in every bundle, so it is a no-op and is not ported here.
+        # removeIndependentRegion is a no-op in every IJAI bundle.
         non_boundary_noise = []
         self.findRoiMap()
         self.expandBlackRect(4, 4, self.map[0])

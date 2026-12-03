@@ -46,8 +46,6 @@ class IjaiMapDataParser(MapDataParser):
         room_id_bands: tuple[int, int, int, int] | None = None,
     ):
         super().__init__(palette, sizes, drawables, image_config, texts)
-        # Protobuf state must be per-parser: two vacuum instances must not
-        # overwrite each other's map while parsing concurrently.
         self.robot_map = RobotMap.RobotMap()
         self._room_id_bands = room_id_bands
         self._image_parser = IjaiImageParser(palette, image_config, drawables, room_id_bands)
@@ -79,8 +77,7 @@ class IjaiMapDataParser(MapDataParser):
         )
         if decrypted[:2] in (b"\x78\x9c", b"\x78\x01", b"\x78\xda"):
             return zlib.decompress(decrypted)
-        # ijai.v10 adds a base64 layer after AES. Trying here leaves the
-        # common path untouched.
+        # ijai.v10 adds a base64 layer after AES.
         if decrypted:
             try:
                 inner = base64.b64decode(b"".join(decrypted.split()), validate=True)
@@ -90,7 +87,6 @@ class IjaiMapDataParser(MapDataParser):
                 return zlib.decompress(inner)
             if inner[:1] == b"\x08":
                 return inner
-        # Some firmware uploads the protobuf directly after unpadding.
         return decrypted
 
     def parse(self, raw: bytes, *args: Any, **kwargs: Any) -> MapData:
@@ -169,8 +165,7 @@ class IjaiMapDataParser(MapDataParser):
             )
         _LOGGER.debug("width: %d, height: %d", image_width, image_height)
 
-        # Apply the plugin's non-painted-map transformation. The set check
-        # is equivalent to the old symmetric-difference test but cheaper.
+        # Non-painted maps need the plugin's beautify pass before decoding.
         if set(map_pixels) == {0, 128, 127} and len(self.robot_map.roomChain) > 0 and self.robot_map.mapType == 0:
             buautify_obj = Beautify.BeautifyMap(self.robot_map.mapHead)
             buautify_obj.setMap(self.robot_map.mapData)
@@ -248,16 +243,15 @@ class IjaiMapDataParser(MapDataParser):
             if (
                 navigationPoint.status == 0
                 and navigationPoint.pointType == 1
-                and navigationPoint.x != 1100.0  # outside map
-                and navigationPoint.y != 1100.0
+                and navigationPoint.x != self.POSITION_UNKNOWN
+                and navigationPoint.y != self.POSITION_UNKNOWN
             ):
                 return Point(navigationPoint.x, navigationPoint.y, navigationPoint.phi * 180 / math.pi)
         return None
 
     def _parse_rooms(self, map_data_rooms: dict[int, Room]) -> None:
         map_id = self.robot_map.mapHead.mapHeadId
-        # A stored (non-active) map may be absent from mapInfo. The map name is
-        # used for logging only, so a missing entry must not abort parsing.
+        # Stored maps may be absent from mapInfo; only logging depends on it.
         current_map = next(
             (map_data for map_data in self.robot_map.mapInfo if map_data.mapHeadId == map_id),
             None,

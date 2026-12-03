@@ -20,8 +20,7 @@ class IjaiImageParser:
     MAP_WALL = 0xFF  # -1 in the signed map representation
     MAP_SCAN = 0x01
     MAP_NEW_DISCOVERED_AREA = 0x02
-    # Negative pixel types from the Mi Home plugin (SCCMapColor) converted to
-    # their unsigned byte representation after normalizeMap().
+    # Signed SCCMapColor values as unsigned bytes after normalizeMap().
     MAP_PATCH = 0xFE  # -2
     MAP_CARPET = 0xFD  # -3
     MAP_PATCH_CARPET = 0xFC  # -4
@@ -43,7 +42,6 @@ class IjaiImageParser:
         self._image_config = image_config
         self._drawables = drawables
         # Some firmware uses room ids outside the historical 10..109 bands.
-        # Consumers can override them instead of patching the parser.
         bands = room_id_bands or (
             self.MAP_ROOM_MIN,
             self.MAP_ROOM_MAX,
@@ -75,6 +73,8 @@ class IjaiImageParser:
         room_colors: dict[int, tuple[int, ...]] = {}
         _LOGGER.debug("ijai parser: image_config = %s", self._image_config)
         scale = self._image_config.scale
+        if scale <= 0:
+            raise ValueError(f"Invalid IJAI image scale: {scale}")
         for edge in ("left", "right", "top", "bottom"):
             value = getattr(self._image_config.trim, edge)
             if not 0 <= value <= 100:
@@ -85,7 +85,7 @@ class IjaiImageParser:
         trim_bottom = int(self._image_config.trim.bottom * height / 100)
         trimmed_height = height - trim_top - trim_bottom
         trimmed_width = width - trim_left - trim_right
-        if trimmed_width == 0 or trimmed_height == 0:
+        if trimmed_width <= 0 or trimmed_height <= 0:
             return None, {}, set()
 
         image = Image.new("RGBA", (trimmed_width, trimmed_height))
@@ -131,8 +131,9 @@ class IjaiImageParser:
                     pixels[x, y] = self._palette.get_color(SupportedColor.UNKNOWN)
                     unknown_pixels.add(pixel_type)
                     _LOGGER.debug("unknown pixel [%s,%s] = %s", x, y, pixel_type)
-        if self._image_config.scale != 1 and trimmed_width != 0 and trimmed_height != 0:
-            image = image.resize((int(trimmed_width * scale), int(trimmed_height * scale)), resample=Resampling.NEAREST)
+        if scale != 1:
+            resized = (max(1, int(trimmed_width * scale)), max(1, int(trimmed_height * scale)))
+            image = image.resize(resized, resample=Resampling.NEAREST)
         if len(unknown_pixels) > 0:
             _LOGGER.warning("unknown pixel_types: %s", unknown_pixels)
         return image, rooms, cleaned_areas
@@ -145,9 +146,11 @@ class IjaiImageParser:
         room_id_bands: tuple[int, int, int, int] | None = None,
     ) -> int | None:
         _LOGGER.debug("pos on image: %s", vacuum_position_on_image)
+        if image_width <= 0 or vacuum_position_on_image.x < 0 or vacuum_position_on_image.y < 0:
+            return None
         px = int(vacuum_position_on_image.x)
         py = int(vacuum_position_on_image.y)
-        if px < 0 or py < 0 or px >= image_width or (py + 1) * image_width > len(map_data):
+        if px >= image_width or py >= len(map_data) // image_width:
             return None
         pixel_type = map_data[py * image_width + px]
         room_min, room_max, selected_min, selected_max = room_id_bands or (
