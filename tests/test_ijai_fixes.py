@@ -6,13 +6,14 @@ import zlib
 
 from vacuum_map_parser_base.config.color import ColorsPalette
 from vacuum_map_parser_base.config.drawable import Drawable
-from vacuum_map_parser_base.config.image_config import ImageConfig
+from vacuum_map_parser_base.config.image_config import ImageConfig, TrimConfig
 from vacuum_map_parser_base.config.size import Sizes
 
+from vacuum_map_parser_ijai import RobotMap_pb2 as RobotMap
 from vacuum_map_parser_ijai.aes_decryptor import aes_encrypt, decrypt, gen_md5_key
+from vacuum_map_parser_ijai.ijai_coordinate_transforms import Transformer
 from vacuum_map_parser_ijai.image_parser import IjaiImageParser
 from vacuum_map_parser_ijai.map_data_parser import IjaiMapDataParser
-from vacuum_map_parser_ijai.ijai_coordinate_transforms import Transformer
 from vacuum_map_parser_ijai.status_mapping import (
     get_status_mapping,
     is_EncryptKeyTypeHex_model,
@@ -20,20 +21,17 @@ from vacuum_map_parser_ijai.status_mapping import (
     is_map_encrypted_model,
 )
 
-
 KEY_INPUTS = {
     "wifi_info_sn": "ABCDEFGHIJKLMNOPQ",
     "owner_id": "123456789",
     "device_id": "987654321",
-    "model": "ijai.vacuum.v20",  # non-hex key type for round-trip tests
+    "model": "ijai.vacuum.v20",
     "device_mac": "AA:BB:CC:DD:EE:FF",
 }
 
 
 def make_parser() -> IjaiMapDataParser:
-    return IjaiMapDataParser(
-        ColorsPalette(), Sizes(), [Drawable.PATH], ImageConfig(), []
-    )
+    return IjaiMapDataParser(ColorsPalette(), Sizes(), [Drawable.PATH], ImageConfig(), [])
 
 
 class KeyInputTest(unittest.TestCase):
@@ -47,9 +45,7 @@ class KeyInputTest(unittest.TestCase):
         key = gen_md5_key(**KEY_INPUTS)
         plaintext = "08011203abcdef"
         encoded = aes_encrypt(plaintext, key).encode("ascii")
-        wrapped = b"\n".join(
-            encoded[i:i + 16] for i in range(0, len(encoded), 16)
-        )
+        wrapped = b"\n".join(encoded[i : i + 16] for i in range(0, len(encoded), 16))
         self.assertEqual(decrypt(wrapped, **KEY_INPUTS), bytes.fromhex(plaintext))
 
     def test_non_base64_payload_is_rejected(self):
@@ -57,15 +53,12 @@ class KeyInputTest(unittest.TestCase):
             decrypt(b"not-base64!!", **KEY_INPUTS)
 
     def test_raw_aes_ciphertext_is_accepted(self):
-        # c103 via get_interim_file_url_pro returns raw ciphertext, not base64.
         key = gen_md5_key(**KEY_INPUTS)
         plaintext = "08011203abcdef"
         ciphertext = base64.b64decode(aes_encrypt(plaintext, key))
         expected = bytes.fromhex(plaintext)
         self.assertEqual(decrypt(ciphertext, **KEY_INPUTS), expected)
-        # Equivalent to the old base64 encode -> decode round-trip.
-        self.assertEqual(
-            decrypt(base64.b64encode(ciphertext), **KEY_INPUTS), expected)
+        self.assertEqual(decrypt(base64.b64encode(ciphertext), **KEY_INPUTS), expected)
 
 
 class FormatDetectionTest(unittest.TestCase):
@@ -75,8 +68,6 @@ class FormatDetectionTest(unittest.TestCase):
         self.assertEqual(make_parser().unpack_map(raw), payload)
 
     def test_decrypted_protobuf_without_zlib_is_returned(self):
-        # The AES layer returns hex text in real payloads; this checks the
-        # defensive fallback for firmware that uploads protobuf directly.
         key = gen_md5_key(**KEY_INPUTS)
         plaintext = "0801"
         encoded = aes_encrypt(plaintext, key).encode("ascii")
@@ -86,12 +77,10 @@ class FormatDetectionTest(unittest.TestCase):
     def test_raw_aes_ciphertext_with_zlib_is_unwrapped(self):
         key = gen_md5_key(**KEY_INPUTS)
         protobuf = b"\x08\x01\x12\x03abc"
-        ciphertext = base64.b64decode(
-            aes_encrypt(zlib.compress(protobuf).hex(), key))
+        ciphertext = base64.b64decode(aes_encrypt(zlib.compress(protobuf).hex(), key))
         self.assertEqual(make_parser().unpack_map(ciphertext, **KEY_INPUTS), protobuf)
 
     def test_v10_base64_wrapper_after_aes_is_unwrapped(self):
-        # ijai.v10 (is2LiteIndia): AES -> hex text -> base64 -> zlib -> protobuf.
         key = gen_md5_key(**KEY_INPUTS)
         protobuf = b"\x08\x01\x12\x03abc"
         inner = base64.b64encode(zlib.compress(protobuf)).decode("ascii")
@@ -110,10 +99,13 @@ class FormatDetectionTest(unittest.TestCase):
 class PixelTypeTest(unittest.TestCase):
     def test_negative_pixel_types_are_decoded(self):
         parser = IjaiImageParser(ColorsPalette(), ImageConfig(), [])
-        for pixel in (IjaiImageParser.MAP_PATCH, IjaiImageParser.MAP_CARPET,
-                      IjaiImageParser.MAP_PATCH_CARPET,
-                      IjaiImageParser.MAP_OBSTACLE,
-                      IjaiImageParser.MAP_IGNORED_OBSTACLE):
+        for pixel in (
+            IjaiImageParser.MAP_PATCH,
+            IjaiImageParser.MAP_CARPET,
+            IjaiImageParser.MAP_PATCH_CARPET,
+            IjaiImageParser.MAP_OBSTACLE,
+            IjaiImageParser.MAP_IGNORED_OBSTACLE,
+        ):
             with self.subTest(pixel=pixel):
                 image, rooms, cleaned = parser.parse(bytes([pixel]), 1, 1)
                 self.assertIsNotNone(image)
@@ -124,6 +116,36 @@ class PixelTypeTest(unittest.TestCase):
                 self.assertEqual(cleaned, set())
 
 
+class BeautifyTest(unittest.TestCase):
+    def test_non_painted_map_runs_beautify_pipeline(self):
+        robot_map = RobotMap.RobotMap()
+        head = robot_map.mapHead
+        head.mapHeadId = 1
+        head.sizeX = head.sizeY = 20
+        head.minX = head.minY = -1
+        head.maxX = head.maxY = 1
+        head.resolution = 0.1
+
+        pixels = bytearray(20 * 20)
+        for y in range(4, 16):
+            for x in range(4, 16):
+                pixels[y * 20 + x] = 128
+        for i in range(20):
+            pixels[3 * 20 + i] = pixels[16 * 20 + i] = 127
+            pixels[i * 20 + 3] = pixels[i * 20 + 16] = 127
+        robot_map.mapData.mapData = bytes(pixels)
+
+        chain = robot_map.roomChain.add()
+        chain.roomId = 10
+        for x, y in ((4, 4), (15, 4), (15, 15), (4, 15)):
+            point = chain.points.add()
+            point.x, point.y = x, y
+
+        map_data = make_parser().parse(robot_map.SerializeToString())
+        self.assertEqual(map_data.image.data.size, (20, 20))
+        self.assertEqual(list(map_data.rooms), [10])
+
+
 class InputValidationTest(unittest.TestCase):
     def test_truncated_map_is_rejected(self):
         parser = IjaiImageParser(ColorsPalette(), ImageConfig(), [])
@@ -132,18 +154,35 @@ class InputValidationTest(unittest.TestCase):
 
     def test_degenerate_bounds_are_rejected(self):
         robot_map = type("RobotMap", (), {})()
-        robot_map.mapHead = type("Head", (), {
-            "sizeX": 800, "sizeY": 800,
-            "minX": 0.0, "maxX": 0.0, "minY": 0.0, "maxY": 1.0,
-        })()
+        robot_map.mapHead = type(
+            "Head",
+            (),
+            {
+                "sizeX": 800,
+                "sizeY": 800,
+                "minX": 0.0,
+                "maxX": 0.0,
+                "minY": 0.0,
+                "maxY": 1.0,
+            },
+        )()
         with self.assertRaisesRegex(ValueError, "Invalid IJAI map bounds"):
             Transformer(robot_map)
 
     def test_out_of_image_vacuum_position_returns_none(self):
-        point = type("Point", (), {"x": -1, "y": 0})()
-        self.assertIsNone(
-            IjaiImageParser.get_current_vacuum_room(b"\x0a", point, 1)
-        )
+        for x, y in ((-1, 0), (-0.5, 0), (0, -0.5), (1, 0)):
+            with self.subTest(x=x, y=y):
+                point = type("Point", (), {"x": x, "y": y})()
+                self.assertIsNone(IjaiImageParser.get_current_vacuum_room(b"\x0a", point, 1))
+
+    def test_trimmed_to_empty_returns_no_image(self):
+        parser = IjaiImageParser(ColorsPalette(), ImageConfig(trim=TrimConfig(left=60, right=60)), [])
+        self.assertEqual(parser.parse(b"\x00" * 100, 100, 1), (None, {}, set()))
+
+    def test_non_positive_scale_is_rejected(self):
+        parser = IjaiImageParser(ColorsPalette(), ImageConfig(scale=0), [])
+        with self.assertRaisesRegex(ValueError, "scale"):
+            parser.parse(b"\x00", 1, 1)
 
 
 class RoomIdBandsTest(unittest.TestCase):
@@ -155,9 +194,7 @@ class RoomIdBandsTest(unittest.TestCase):
             IjaiImageParser.get_current_vacuum_room(map_data, point, 1, bands),
             205,
         )
-        self.assertIsNone(
-            IjaiImageParser.get_current_vacuum_room(map_data, point, 1)
-        )
+        self.assertIsNone(IjaiImageParser.get_current_vacuum_room(map_data, point, 1))
 
 
 class ModelRegistryTest(unittest.TestCase):
@@ -166,7 +203,9 @@ class ModelRegistryTest(unittest.TestCase):
         self.assertTrue(is_EncryptKeyTypeHex_model("xiaomi.vacuum.b106bk"))
         self.assertTrue(is_K3_model("xiaomi.vacuum.d106gl"))
         self.assertTrue(is_EncryptKeyTypeHex_model("xiaomi.vacuum.d106gl"))
-        # c101eu's own plugin does not list c101eu in isK3().
+        self.assertTrue(is_K3_model("xiaomi.vacuum.b106eu"))
+        self.assertTrue(is_EncryptKeyTypeHex_model("xiaomi.vacuum.b106eu"))
+        self.assertTrue(is_K3_model("ijai.vacuum.v18"))
         self.assertFalse(is_K3_model("xiaomi.vacuum.c101eu"))
 
     def test_encryption_support_registry(self):
@@ -177,12 +216,9 @@ class ModelRegistryTest(unittest.TestCase):
         self.assertIsNone(is_map_encrypted_model("unknown.vacuum.v1"))
 
     def test_non_ijai_status_quirks_are_not_in_registry(self):
-        # Dreame/Xiaomi-JSON models must not be routed through IJAI mappings.
-        for model in ("xiaomi.vacuum.ov43gb", "xiaomi.vacuum.c102gl",
-                      "xiaomi.vacuum.d103cn", "xiaomi.vacuum.b108gl"):
+        for model in ("xiaomi.vacuum.ov43gb", "xiaomi.vacuum.c102gl", "xiaomi.vacuum.d103cn", "xiaomi.vacuum.b108gl"):
             with self.subTest(model=model):
                 self.assertEqual(get_status_mapping(model).piid, 1)
-        # IJAI models keep the standard status property.
         self.assertEqual(get_status_mapping("ijai.vacuum.v3").piid, 1)
 
 

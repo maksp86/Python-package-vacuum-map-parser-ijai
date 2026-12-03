@@ -11,24 +11,13 @@ import pathlib
 import types
 import unittest
 
-SOURCE = (
-    pathlib.Path(__file__).resolve().parents[1]
-    / "src"
-    / "vacuum_map_parser_ijai"
-    / "map_data_parser.py"
-)
+SOURCE = pathlib.Path(__file__).resolve().parents[1] / "src" / "vacuum_map_parser_ijai" / "map_data_parser.py"
 
 
 def _load_parse_rooms():
     tree = ast.parse(SOURCE.read_text(encoding="utf-8"))
-    cls = next(
-        node for node in tree.body
-        if isinstance(node, ast.ClassDef) and node.name == "IjaiMapDataParser"
-    )
-    method = next(
-        node for node in cls.body
-        if isinstance(node, ast.FunctionDef) and node.name == "_parse_rooms"
-    )
+    cls = next(node for node in tree.body if isinstance(node, ast.ClassDef) and node.name == "IjaiMapDataParser")
+    method = next(node for node in cls.body if isinstance(node, ast.FunctionDef) and node.name == "_parse_rooms")
     method.decorator_list = []
     namespace = {
         "_LOGGER": types.SimpleNamespace(debug=lambda *args, **kwargs: None),
