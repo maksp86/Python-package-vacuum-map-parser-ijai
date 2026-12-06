@@ -241,14 +241,30 @@ A stored map may be absent from `mapInfo`; only logging depends on it.
 ## 10. Diff frames
 
 During cleaning the cloud may return a partial `RobotMap` with changed fields
-only. The plugin merges it into the cached full map:
+only. Fields a diff can carry: `mapData`, `mapHead`, `mapExtInfo`,
+`chargeStation`, `currentPose`, `historyPose`, `roomChain`, `virtualWalls`,
+`roomDataInfo`, `roomMatrix`. The diff has its own `mapHead` and
+`mapExtInfo.boudaryInfo` bounds; the plugin keeps the previous bounds
+(`mapIo` / `diff_mapIo`) to detect growth.
 
-`mapData`, `mapHead`, `mapExtInfo`, `chargeStation`, `currentPose`,
-`historyPose`, `roomChain`, `virtualWalls`, `roomDataInfo`, `roomMatrix`.
+`parse()` does not merge. `RobotMap.ParseFromString()` clears the message before
+decoding, so the previous full map is discarded:
 
-This library is stateless and requires a full map. A diff frame yields either
-`Truncated IJAI map data` or a valid but incomplete map. Merging is the caller's
-responsibility.
+| Input after a full map | Result |
+|---|---|
+| diff without `mapHead` | `Invalid IJAI map bounds: min=(0.0, 0.0), max=(0.0, 0.0)` |
+| diff with `mapHead` and a full-size raster, no rooms | parses, `rooms == {}`, no walls |
+| diff with a smaller raster than `sizeX * sizeY` | `Truncated IJAI map data` |
+
+`MergeFromString()` is not a fix: protobuf merge concatenates repeated fields, so
+`roomDataInfo`, `virtualWalls` and `areasInfo` would accumulate stale entries
+instead of being replaced. Correct merging also needs the diff raster blitted at
+its own bounds, not appended.
+
+The plugin never overwrites its cached full map with a diff: it keeps a separate
+`diff_*` state, switches between the two (`handleChangeMapDiff`) and restores the
+full map from cache (`getHomeMapCacheData` → `syncAllData`). Equivalent logic
+belongs to the caller.
 
 ## 11. Errors
 
