@@ -152,6 +152,31 @@ class InputValidationTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Truncated"):
             parser.parse(b"\x00", 2, 2)
 
+        robot_map = RobotMap.RobotMap()
+        head = robot_map.mapHead
+        head.sizeX = head.sizeY = 10
+        head.minX = head.minY = 0.0
+        head.maxX = head.maxY = 1.0
+        robot_map.mapData.mapData = bytes(10)
+        with self.assertRaisesRegex(ValueError, "Truncated"):
+            make_parser().parse(robot_map.SerializeToString())
+
+    def test_frame_without_map_head_is_rejected(self):
+        robot_map = RobotMap.RobotMap()
+        robot_map.mapData.mapData = bytes(100)
+        with self.assertRaisesRegex(ValueError, "no mapHead"):
+            make_parser().parse(robot_map.SerializeToString())
+
+    def test_frame_without_raster_is_rejected(self):
+        robot_map = RobotMap.RobotMap()
+        head = robot_map.mapHead
+        head.sizeX = head.sizeY = 10
+        head.minX = head.minY = 0.0
+        head.maxX = head.maxY = 1.0
+        head.resolution = 0.1
+        with self.assertRaisesRegex(ValueError, "no raster"):
+            make_parser().parse(robot_map.SerializeToString())
+
     def test_degenerate_bounds_are_rejected(self):
         robot_map = type("RobotMap", (), {})()
         robot_map.mapHead = type(

@@ -278,12 +278,14 @@ refetched.
 ### Parser behaviour
 
 `parse()` does not merge. `RobotMap.ParseFromString()` clears the message before
-decoding, so the previous full map is discarded:
+decoding, so the previous full map is discarded. Two guards run before the
+geometry checks, so an incomplete frame is not reported as broken bounds or
+truncated pixels:
 
 | Input after a full map | Result |
 |---|---|
-| no `mapHead` | `Invalid IJAI map bounds: min=(0.0, 0.0), max=(0.0, 0.0)` |
-| `mapHead`, no `mapData` | `Truncated IJAI map data: 0 bytes for WxH pixels` |
+| no `mapHead` | `Incomplete IJAI map frame: no mapHead` |
+| `mapHead`, no `mapData` or empty raster | `Incomplete IJAI map frame: no raster` |
 | `mapHead` + full-size raster, no rooms | parses, `rooms == {}`, no walls |
 | raster shorter than `sizeX * sizeY` | `Truncated IJAI map data` |
 
@@ -309,6 +311,8 @@ frames without a raster; the library stays stateless.
 
 | Condition | Exception message |
 |---|---|
+| no `mapHead` | `Incomplete IJAI map frame: no mapHead` |
+| no raster | `Incomplete IJAI map frame: no raster` |
 | `sizeX`/`sizeY` <= 0 | `Invalid IJAI map dimensions` |
 | `len(mapData) < sizeX * sizeY` | `Truncated IJAI map data` |
 | `minX == maxX` or `minY == maxY` | `Invalid IJAI map bounds` |

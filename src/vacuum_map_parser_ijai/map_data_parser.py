@@ -96,6 +96,10 @@ class IjaiMapDataParser(MapDataParser):
             self.robot_map.ParseFromString(raw)
         except DecodeError as err:
             raise ValueError("Invalid IJAI protobuf payload") from err
+        if not self.robot_map.HasField("mapHead"):
+            raise ValueError("Incomplete IJAI map frame: no mapHead")
+        if not self.robot_map.HasField("mapData") or not self.robot_map.mapData.mapData:
+            raise ValueError("Incomplete IJAI map frame: no raster")
         # pylint: disable=W0201
         self.coord_transformer = Transformer(self.robot_map)
 
