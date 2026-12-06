@@ -238,33 +238,72 @@ Out-of-range values raise `ValueError`.
 
 A stored map may be absent from `mapInfo`; only logging depends on it.
 
-## 10. Diff frames
+## 10. Stored maps and incomplete frames
 
-During cleaning the cloud may return a partial `RobotMap` with changed fields
-only. Fields a diff can carry: `mapData`, `mapHead`, `mapExtInfo`,
-`chargeStation`, `currentPose`, `historyPose`, `roomChain`, `virtualWalls`,
-`roomDataInfo`, `roomMatrix`. The diff has its own `mapHead` and
-`mapExtInfo.boudaryInfo` bounds; the plugin keeps the previous bounds
-(`mapIo` / `diff_mapIo`) to detect growth.
+`isDiff` is not an incremental frame. `getMemoryMapDataBy` computes
+`isDiff = !(type == GetMapDataType.real)`; the URL type is
+`SCGetFDSUrlType.memory`, the log tag is `非当前图`. It selects the saved map
+being viewed, not a delta of the current one.
+
+| Aspect | Current map | Stored map (`isDiff`) |
+|---|---|---|
+| State | `allData`, `mapIo`, `mapInfo` | `diff_allData`, `diff_mapIo`, `diff_mapInfo` |
+| Switch | `handleChangeMapDiff(false)` | `handleChangeMapDiff(true)` |
+| Getters | `getAllData()`, `getMapIo()`, `getMapData()` | same calls, `diff_*` branch |
+| Cache write | `saveCacheMapData()` | skipped |
+
+`handleData` fills one set or the other; the two never mix.
+
+### No merge
+
+No bundle merges rasters. `handleData` replaces every field from the decoded
+message. `saveCacheMapData` stores bounds, rooms, chains, walls, poses and
+`mapExtInfo`, but not `mapData`; the cache is the rendered base64 image
+(`HOME_MAP_BASE64`), the valid rect (`HOME_MAP_RECT`) and the md5/room-material
+key, not the protobuf grid.
+
+A frame is accepted only if it is fresh:
+
+```text
+uploadByMapid() / _uploadByType() -> {time, isMapUpdate}
+if isMapUpdate == 1 and mapExtInfo.mapUploadDate < time: refetch
+```
+
+Retry: 500 ms after a new-upload flag; 10 s budget by default, 20/40 s on
+Android by apiLevel; poll interval 2.5–6 s. FDS download: 3 attempts, 4.5 s
+budget, 1 s interval, HTTP 206 required on Android. Raw blobs are cached per
+`(isMemory, mapId, time)`; a cached blob that fails to parse is deleted and
+refetched.
+
+### Parser behaviour
 
 `parse()` does not merge. `RobotMap.ParseFromString()` clears the message before
 decoding, so the previous full map is discarded:
 
 | Input after a full map | Result |
 |---|---|
-| diff without `mapHead` | `Invalid IJAI map bounds: min=(0.0, 0.0), max=(0.0, 0.0)` |
-| diff with `mapHead` and a full-size raster, no rooms | parses, `rooms == {}`, no walls |
-| diff with a smaller raster than `sizeX * sizeY` | `Truncated IJAI map data` |
+| no `mapHead` | `Invalid IJAI map bounds: min=(0.0, 0.0), max=(0.0, 0.0)` |
+| `mapHead`, no `mapData` | `Truncated IJAI map data: 0 bytes for WxH pixels` |
+| `mapHead` + full-size raster, no rooms | parses, `rooms == {}`, no walls |
+| raster shorter than `sizeX * sizeY` | `Truncated IJAI map data` |
 
 `MergeFromString()` is not a fix: protobuf merge concatenates repeated fields, so
 `roomDataInfo`, `virtualWalls` and `areasInfo` would accumulate stale entries
-instead of being replaced. Correct merging also needs the diff raster blitted at
+instead of being replaced. A correct merge also needs the diff raster blitted at
 its own bounds, not appended.
 
-The plugin never overwrites its cached full map with a diff: it keeps a separate
-`diff_*` state, switches between the two (`handleChangeMapDiff`) and restores the
-full map from cache (`getHomeMapCacheData` → `syncAllData`). Equivalent logic
-belongs to the caller.
+### Plugin tolerance
+
+| Case | Plugin |
+|---|---|
+| raster shorter than `sizeX * sizeY` | draws the available bytes; no length check in any bundle |
+| empty `mapData` | draw rejected (`数据非法`), toast, previous image kept |
+| no `mapExtInfo.boudaryInfo` | render throws, toast, previous image kept |
+| no `roomChain`, base series (JS branch) | `beautyMap` returns null, decode fails |
+| empty valid rect | placeholder or gif |
+
+A caller that needs a stable map keeps the last complete frame and ignores
+frames without a raster; the library stays stateless.
 
 ## 11. Errors
 
