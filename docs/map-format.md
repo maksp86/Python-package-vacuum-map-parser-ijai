@@ -291,8 +291,7 @@ truncated pixels:
 
 `MergeFromString()` is not a fix: protobuf merge concatenates repeated fields, so
 `roomDataInfo`, `virtualWalls` and `areasInfo` would accumulate stale entries
-instead of being replaced. A correct merge also needs the diff raster blitted at
-its own bounds, not appended.
+instead of being replaced.
 
 ### Plugin tolerance
 
