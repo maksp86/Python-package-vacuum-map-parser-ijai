@@ -78,20 +78,17 @@ and `v16` do not expose `map-encrypt`; they upload unencrypted frames. For `v45`
 this is also enforced in its plugin: decryption needs both `map-encrypt = 1` and
 `isSupportEncrypt()`, which is only true for `cmv3`.
 
-**Not supported:** Xiaomi-JSON and Dreame devices such as `xiaomi.vacuum.c102gl`,
-`c102cn`, `d103cn`, `d110ch`, `ov42gl`, `ov43gb`, `b108gl`, `c107`, `d101`,
-`d102gl`, `d102ev`, `d109gl` and `c108`. They need their own parser. The same
-applies to `roidmi.vacuum.v60` (`roidmi.vacuum.v60` plugin) and the older Viomi
-LD series (`com.viomi.vacuum.ld`): neither bundle contains the IJAI map schema,
-AES or zlib, so their maps use a different pipeline.
+## Map format
 
-## Payload formats
+The map arrives as one of four payload shapes — raw zlib, plain protobuf,
+AES → hex → zlib, and AES → base64 → zlib on `ijai.vacuum.v10` — decodes into the
+plugin's `RobotMap` protobuf and is then rendered from a `sizeX * sizeY` byte
+grid. Painted maps are decoded directly; non-painted maps go through the plugin's
+beautify pass first.
 
-`unpack_map()` accepts encrypted base64 text, raw AES ciphertext, raw zlib
-frames and already-decoded protobuf. The key inputs are `wifi_sn`, `owner_id`,
-`device_id`, `model` and `device_mac`; all are required for encrypted maps.
-`is_K3_model()` and `is_EncryptKeyTypeHex_model()` are public helpers for
-endpoint and key-type selection (`c101eu` is deliberately not K3).
+The full walkthrough — key derivation, all four containers, the protobuf fields,
+the pixel table, both decoding paths and the validation rules — is in
+[docs/map-format.md](docs/map-format.md).
 
 Room id bands used for pixel decoding default to `10..59` / `60..109`.
 If a device uses different ids, pass `room_id_bands=(min, max, selected_min, selected_max)`
