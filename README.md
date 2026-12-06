@@ -80,19 +80,15 @@ this is also enforced in its plugin: decryption needs both `map-encrypt = 1` and
 
 ## Map format
 
-The map arrives as one of four payload shapes — raw zlib, plain protobuf,
-AES → hex → zlib, and AES → base64 → zlib on `ijai.vacuum.v10` — decodes into the
-plugin's `RobotMap` protobuf and is then rendered from a `sizeX * sizeY` byte
-grid. Painted maps are decoded directly; non-painted maps go through the plugin's
-beautify pass first.
+Payload -> `RobotMap` protobuf -> `sizeX * sizeY` byte grid -> `MapData`.
+Four payload shapes are accepted: raw zlib, plain protobuf, AES -> hex -> zlib,
+and AES -> base64 -> zlib (`ijai.vacuum.v10`). Non-painted maps require the
+plugin's beautify pass before decoding.
 
-The full walkthrough — key derivation, all four containers, the protobuf fields,
-the pixel table, both decoding paths and the validation rules — is in
-[docs/map-format.md](docs/map-format.md).
+Details: [docs/map-format.md](docs/map-format.md).
 
-Room id bands used for pixel decoding default to `10..59` / `60..109`.
-If a device uses different ids, pass `room_id_bands=(min, max, selected_min, selected_max)`
-to `IjaiMapDataParser(...)`.
+Room id bands default to `10..59` / `60..109`; override with
+`room_id_bands=(min, max, selected_min, selected_max)` on `IjaiMapDataParser`.
 
 ## Upgrading from 0.1.1
 
