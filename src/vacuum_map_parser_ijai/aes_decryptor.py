@@ -9,12 +9,13 @@ from Crypto.Util.Padding import pad, unpad
 
 from .status_mapping import is_EncryptKeyTypeHex_model
 
+_BASE64_TEXT_CHARS = frozenset(b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=\r\n \t")
+
 
 def aes_encrypt(data: str, key: str) -> str:
     cipher = AES.new(key.encode("utf-8"), AES.MODE_ECB)
 
-    encryptedData = cipher.encrypt(
-        pad(data.encode("utf-8"), AES.block_size, 'pkcs7'))
+    encryptedData = cipher.encrypt(pad(data.encode("utf-8"), AES.block_size, "pkcs7"))
     encryptedBase64Str = base64.b64encode(encryptedData).decode("utf-8")
 
     return encryptedBase64Str
@@ -25,19 +26,26 @@ def aes_decrypt(data: bytes, key: str, isEncryptKeyTypeHex: bool) -> bytes:
     if isEncryptKeyTypeHex:
         parsedKey = bytes.fromhex(key)
 
+    if len(parsedKey) not in (16, 24, 32):
+        raise ValueError(f"Invalid IJAI AES key length: {len(parsedKey)} bytes")
+    if not data or len(data) % AES.block_size:
+        raise ValueError("IJAI map payload must be a non-empty multiple of the AES block size")
+
     cipher = AES.new(parsedKey, AES.MODE_ECB)
 
     decryptedBytes = cipher.decrypt(data)
 
-    decryptedData = unpad(decryptedBytes, AES.block_size, 'pkcs7')
-
-    return bytes.fromhex(decryptedData.decode("utf-8"))
+    try:
+        decryptedData = unpad(decryptedBytes, AES.block_size, "pkcs7")
+        return bytes.fromhex(decryptedData.decode("utf-8"))
+    except (ValueError, UnicodeDecodeError, binascii.Error) as err:
+        raise ValueError("IJAI map decryption failed: wrong key or truncated payload") from err
 
 
 def md5key(string: str, model: str, device_mac: str) -> str:
     pjstr = "".join(device_mac.lower().split(":"))
 
-    tempModel = model.split('.')[-1]
+    tempModel = model.split(".")[-1].lower()
 
     if len(tempModel) == 2:
         tempModel = "00" + tempModel
@@ -49,30 +57,40 @@ def md5key(string: str, model: str, device_mac: str) -> str:
     tempKey = pjstr + tempModel
     aeskey = aes_encrypt(string, tempKey)
 
-    temp = MD5.new(aeskey.encode('utf-8')).hexdigest()
+    temp = MD5.new(aeskey.encode("utf-8")).hexdigest()
     if is_EncryptKeyTypeHex_model(model):
         return temp
     return temp[8:-8].upper()
 
 
-def gen_md5_key(wifi_info_sn: str, owner_id: str,
-                device_id: str, model: str,
-                device_mac: str) -> str:
-    arr = [wifi_info_sn, owner_id, device_id]
-    tempString = '+'.join(arr)
+def gen_md5_key(wifi_info_sn: str, owner_id: str, device_id: str, model: str, device_mac: str) -> str:
+    inputs = {
+        "wifi_sn": wifi_info_sn,
+        "owner_id": owner_id,
+        "device_id": device_id,
+        "model": model,
+        "device_mac": device_mac,
+    }
+    for name, value in inputs.items():
+        if not isinstance(value, str) or not value:
+            raise ValueError(f"Missing or invalid map key input: {name}")
+    tempString = "+".join([wifi_info_sn, owner_id, device_id])
     return md5key(tempString, model, device_mac)
 
 
-def decrypt(data: bytes, wifi_info_sn: str,
-            owner_id: str, device_id: str,
-            model: str, device_mac: str) -> bytes:
-    try:
-        data = base64.b64decode(data, validate=True)
-    except binascii.Error:
-        pass
+def decrypt(data: bytes, wifi_info_sn: str, owner_id: str, device_id: str, model: str, device_mac: str) -> bytes:
+    # Strip whitespace only from base64 text: raw ciphertext may contain it.
+    if data and all(byte in _BASE64_TEXT_CHARS for byte in data):
+        compact = b"".join(data.split())
+        if len(compact) < 10:
+            raise ValueError("IJAI map payload is too short")
+        try:
+            data = base64.b64decode(compact, validate=True)
+        except (binascii.Error, ValueError) as err:
+            raise ValueError("Map payload is not valid base64") from err
+    elif not data:
+        raise ValueError("IJAI map payload is empty")
+    elif len(data) % AES.block_size:
+        raise ValueError("Map payload is not valid base64 or raw AES ciphertext")
     key_type_hex = is_EncryptKeyTypeHex_model(model)
-    return aes_decrypt(data,
-                       gen_md5_key(wifi_info_sn, owner_id,
-                                   device_id, model,
-                                   device_mac),
-                       key_type_hex)
+    return aes_decrypt(data, gen_md5_key(wifi_info_sn, owner_id, device_id, model, device_mac), key_type_hex)
